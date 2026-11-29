@@ -30,6 +30,7 @@ use Cipi\Sdk\Resources\ObjectCache;
 use Cipi\Sdk\Resources\PageCache;
 use Cipi\Sdk\Resources\Packages;
 use Cipi\Sdk\Resources\PhpVersions;
+use Cipi\Sdk\Resources\Protocols;
 use Cipi\Sdk\Resources\Proxies;
 use Cipi\Sdk\Resources\Redirects;
 use Cipi\Sdk\Resources\Run;
@@ -249,6 +250,12 @@ final class Cipi
     public function zeroTrust(): ZeroTrust
     {
         return new ZeroTrust($this->client);
+    }
+
+    /** HTTP/2 and HTTP/3 for the whole server, each off until turned on (API 1.51+, Cipi 5.22+). */
+    public function protocols(): Protocols
+    {
+        return new Protocols($this->client);
     }
 
     /** How the server updates Cipi: the release signature check and the delay. */
