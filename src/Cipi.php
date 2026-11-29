@@ -26,6 +26,7 @@ use Cipi\Sdk\Resources\Monitor;
 use Cipi\Sdk\Resources\Nginx;
 use Cipi\Sdk\Resources\NodeApps;
 use Cipi\Sdk\Resources\Octane;
+use Cipi\Sdk\Resources\ObjectCache;
 use Cipi\Sdk\Resources\PageCache;
 use Cipi\Sdk\Resources\Packages;
 use Cipi\Sdk\Resources\PhpVersions;
@@ -144,6 +145,12 @@ final class Cipi
     public function cache(): PageCache
     {
         return new PageCache($this->client);
+    }
+
+    /** The WordPress object cache of an app: a Valkey of its own, its lines in wp-config.php (API 1.50+, Cipi 5.20+). */
+    public function objectCache(): ObjectCache
+    {
+        return new ObjectCache($this->client);
     }
 
     /** The PHP of an Octane app and its FrankenPHP build (API 1.47+, Cipi 5.17+). */

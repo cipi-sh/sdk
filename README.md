@@ -111,7 +111,8 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `php()`, `ssh()`, `services()`, `smtp()` | PHP versions, cipi user keys, services, SMTP |
 | `health()`, `search()` | HTTP healthchecks, Meilisearch / Scout |
 | `nginx()` | an app's own nginx directives: show, replace, remove (API 1.44+, Cipi 5.14+; a subset of nginx's language from the API) |
-| `cache()` | the nginx page cache of an app: status, on / off with ttl and size, the paths it never caches, empty it; every app's (API 1.47+, Cipi 5.17+) |
+| `cache()` | the nginx page cache of an app: status, on / off with ttl and size, on disk or in memory (API 1.50+, Cipi 5.20+), the paths it never caches, empty it; every app's (API 1.47+, Cipi 5.17+) |
+| `objectCache()` | the WordPress object cache of an app: a Valkey of its own and its lines in wp-config.php — status, on with its memory, off, empty it (API 1.50+, Cipi 5.20+) |
 | `octane()` | the PHP of an Octane app: show, put it on a version by its number, restart; FrankenPHP builds and their upgrade (API 1.47+, Cipi 5.17+) |
 | `valkey()` | Valkey per app: who is on the shared instance, give an app its own, move it back, restart, empty the shared one (API 1.47+, Cipi 5.17+) |
 | `packages()` | optional host packages: the catalog, install and remove an entry (install / remove: API 1.44+, Cipi 5.14+) |
@@ -369,7 +370,14 @@ $cipi->cache()->show('blog')['data'];                    // enabled, ttl, files,
 $cipi->cache()->exclude('blog', ['/cart*', '/feed']);    // its own paths never cached — the whole list; [] for none
 $cipi->cache()->clear('blog')['data']['cleared'];        // pages deleted
 $cipi->cache()->purge('blog', ['/blog/hello/', '/blog/*'])['data']['purged'];   // some pages only (API 1.48+)
+$cipi->cache()->enable('blog', storage: 'memory');       // a tmpfs of its own (API 1.50+): for a slow or shared disk
 $cipi->cache()->disable('blog');
+
+// WordPress: what the page cache never answers (wp-admin, carts) on a Valkey of its own (API 1.50+)
+$cipi->objectCache()->enable('blog', '128mb');           // WP_REDIS_* written in wp-config.php
+$cipi->objectCache()->show('blog')['data']['ready'];     // true once Redis Object Cache's drop-in is installed
+$cipi->objectCache()->flush('blog')['data']['flushed'];  // keys deleted
+$cipi->objectCache()->disable('blog');
 ```
 
 nginx keeps the page PHP made and answers the next visitors with it, without running PHP — `fastcgi_cache` for an app on PHP-FPM (Laravel, WordPress, any PHP app), `proxy_cache` for one on Octane. It is not OPcache: OPcache is always on and keeps the compiled PHP in memory, so PHP still runs at every request; with the page cache it does not run at all for a page that is kept. The cache respects what the app answers (`Cache-Control`, `Expires`, `Set-Cookie`) and skips signed-in visitors, carts, admin and API paths.

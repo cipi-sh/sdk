@@ -17,6 +17,11 @@ namespace Cipi\Sdk\Resources;
  * `Set-Cookie`) and skips signed-in visitors, carts, admin and API paths and
  * everything that is not GET or HEAD. An app adds the paths of its own that
  * must never be kept with `exclude()`.
+ *
+ * From API 1.50 / Cipi 5.20 the pages are kept on disk (the default) or in
+ * memory — a tmpfs of the app's own, for a slow or shared disk: `enable(…,
+ * storage: 'memory')`. Every cache the server keeps in memory may take at most
+ * a quarter of its RAM; `show()` says `storage`, `in_memory` and `memory`.
  */
 final class PageCache extends Resource
 {
@@ -58,14 +63,16 @@ final class PageCache extends Resource
      * @param  ?string  $ttl  a number and s, m, h or d — "30s", "10m", "1h", "7d"
      * @param  ?string  $size  "256m", "2g" — 16m to 100g
      * @param  ?list<string>  $exclude  the whole list of the app's own paths never cached, as `exclude()`; `[]` for none, null and the list stays
+     * @param  ?string  $storage  "disk" or "memory" (API 1.50+, Cipi 5.20+); null and it stays
      * @return array<string, mixed>
      */
-    public function enable(string $app, ?string $ttl = null, ?string $size = null, ?bool $clearOnDeploy = null, ?array $exclude = null): array
+    public function enable(string $app, ?string $ttl = null, ?string $size = null, ?bool $clearOnDeploy = null, ?array $exclude = null, ?string $storage = null): array
     {
         return $this->client->put($this->appPath($app).'/cache', $this->withoutNulls([
             'enabled' => true,
             'ttl' => $ttl,
             'size' => $size,
+            'storage' => $storage,
             'clear_on_deploy' => $clearOnDeploy,
             'exclude' => $exclude === null ? null : array_values($exclude),
         ]));
