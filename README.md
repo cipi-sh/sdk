@@ -118,6 +118,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `packages()` | optional host packages: the catalog, install and remove an entry (install / remove: API 1.44+, Cipi 5.14+) |
 | `monitor()`, `disk()` | read-only host insights |
 | `zeroTrust()` | Cloudflare Tunnel (read-only) and the mesh network — Tailscale or NetBird: status, join, leave, close and reopen SSH and 80/443, Tailscale SSH (API 1.48+, Cipi 5.18+, ability `zt-manage`) |
+| `protocols()` | HTTP/2 and HTTP/3 for the whole server, each off until turned on: status, on, off (API 1.51+, Cipi 5.22+, abilities `firewall-view`, `firewall-manage`) |
 | `updates()` | how the server updates Cipi: only releases signed by a trusted key, a delay before a new release is installed — both off by default (API 1.48+, Cipi 5.18+, abilities `updates-view`, `updates-manage`) |
 | `sync()` | apps sent to another server (`cipi sync`): this server's key, a check of the target, trust and untrust a key, the transfer as a job — no passphrase to handle (API 1.48+, Cipi 5.18+, ability `sync-manage`) |
 | `metrics()` | metrics & health history: overview, series, uptime, events, retention, heartbeat (API 1.41+, Cipi 5.11+) |
@@ -258,6 +259,28 @@ $panel['blocked']['disable'];
 ```
 
 A panel that runs on the server it manages passes the address of the person at it — `status($browserIp)`, `lockMesh('http', $browserIp)` — and the server refuses to close 80/443 under the page they are looking at.
+
+### HTTP/2 and HTTP/3
+
+A server answers HTTP/1.1 over TLS until one of the two is turned on; each is one setting for the whole server.
+
+```php
+$p = $cipi->protocols()->status();     // null on a server that does not report them
+
+$p['http2']['enabled'];                // on or off
+$p['http3']['available'];              // this nginx can do it — $p['http3']['reason'] says why not
+$p['http3']['vhosts'];                 // app vhosts that answer HTTP/3, of $p['http3']['https_vhosts'] on HTTPS
+$p['http3']['udp'];                    // open, closed, no-firewall: 443/udp in the server's firewall
+$p['http3']['held_by'];                // ['cloudflare'], ['tailscale']…: the Zero Trust lock that keeps it closed with 80/443
+$p['nginx']['security'];               // patched, vulnerable, distro
+
+$cipi->protocols()->enableHttp2();     // every HTTPS vhost: the apps, the panel, its API
+$cipi->protocols()->enableHttp3();     // every app with a certificate: QUIC on 443/udp, the port opened, Alt-Svc
+$cipi->protocols()->disableHttp3();
+$cipi->protocols()->disableHttp2();
+```
+
+Each change answers with the firewall as it is after it (`data`) and what the server said (`message`). The server tests nginx before it reloads and puts every file back when nginx refuses. It does not turn either on over an nginx that cannot do it or is below its security floor, nor HTTP/3 where QUIC is already set up by hand or another program holds 443/udp: a `ValidationException` (422) whose message is the reason — there is no `--force` over the API. HTTP/3 without HTTP/2 works, but a visitor whose network blocks UDP then gets HTTP/1.1; a firewall in front of the server has to let 443/udp through too.
 
 ### Backups to SFTP
 

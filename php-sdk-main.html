@@ -445,6 +445,11 @@ CIPI_ALLOW_HTTP=false</pre>
 <span class="nv">$cipi</span>-&gt;zeroTrust()-&gt;tailscaleSsh(<span class="k">true</span>);
 <span class="nv">$cipi</span>-&gt;zeroTrust()-&gt;leaveMesh();
 
+<span class="nv">$cipi</span>-&gt;protocols()-&gt;status();                         <span class="c">// HTTP/2 and HTTP/3: on or off, 443/udp, the nginx they run on</span>
+<span class="nv">$cipi</span>-&gt;protocols()-&gt;enableHttp2();                    <span class="c">// every HTTPS vhost of the server</span>
+<span class="nv">$cipi</span>-&gt;protocols()-&gt;enableHttp3();                    <span class="c">// every app with a certificate, on 443/udp</span>
+<span class="nv">$cipi</span>-&gt;protocols()-&gt;disableHttp3();
+
 <span class="nv">$cipi</span>-&gt;sync()-&gt;key();                                   <span class="c">// this server's sync key</span>
 <span class="nv">$cipi</span>-&gt;sync()-&gt;ready(<span class="s">'203.0.113.77'</span>);                   <span class="c">// can it send there: key accepted, Cipi answers</span>
 <span class="nv">$cipi</span>-&gt;wait(<span class="nv">$cipi</span>-&gt;sync()-&gt;push(<span class="s">'203.0.113.77'</span>, [<span class="s">'shop'</span>], withDb: <span class="k">true</span>));

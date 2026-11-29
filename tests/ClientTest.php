@@ -246,6 +246,46 @@ final class ClientTest extends TestCase
         }
     }
 
+    public function test_protocols_reads_http2_and_http3_and_an_older_server_says_nothing(): void
+    {
+        $transport = new FakeTransport;
+        $cipi = $this->client($transport);
+
+        $transport->queue[] = ['status' => 200, 'headers' => [], 'body' => '{"data":{"ufw":{"active":true},"real_ip":null,"protocols":{'
+            .'"nginx":{"version":"1.31.9","security":"patched","floor":"1.31.9","autoupdate":true},'
+            .'"http2":{"enabled":true,"available":true,"reason":null,"elsewhere":[]},'
+            .'"http3":{"enabled":true,"available":true,"reason":null,"elsewhere":[],"https_vhosts":3,"vhosts":2,"without":["old"],"udp":"closed","held_by":["cloudflare"]}}}}'];
+
+        $p = $cipi->protocols()->status();
+        $this->assertTrue($p['http2']['enabled']);
+        $this->assertSame(2, $p['http3']['vhosts']);
+        $this->assertSame('closed', $p['http3']['udp']);
+        $this->assertSame(['cloudflare'], $p['http3']['held_by']);
+        $this->assertSame('patched', $p['nginx']['security']);
+
+        // A server that does not report them, and one whose firewall answer has no data at all.
+        foreach (['{"data":{"ufw":{"active":true},"real_ip":null}}', '{"data":{"protocols":null}}', '{"data":[]}'] as $older) {
+            $transport->queue[] = ['status' => 200, 'body' => $older, 'headers' => []];
+            $this->assertNull($cipi->protocols()->status());
+        }
+    }
+
+    public function test_a_protocol_the_server_refuses_is_a_validation_error_with_its_reason(): void
+    {
+        $transport = new FakeTransport;
+        $reason = 'nginx 1.31.8 is below 1.31.9, the release with the latest HTTP/3 fixes: with HTTP/3 on, what it lacks can be reached';
+        $transport->queue[] = ['status' => 422, 'body' => json_encode(['error' => $reason]), 'headers' => []];
+
+        try {
+            $this->client($transport)->protocols()->enableHttp3();
+            $this->fail('Expected a validation exception.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('is below 1.31.9', $exception->getMessage());
+        }
+        // A change is never sent twice.
+        $this->assertCount(1, $transport->calls);
+    }
+
     public function test_a_lock_the_server_refuses_is_a_validation_error_with_its_reason(): void
     {
         $transport = new FakeTransport;
@@ -511,6 +551,11 @@ final class ClientTest extends TestCase
             'octane builds' => [fn (Cipi $c) => $c->octane()->builds(), 'GET', $base.'/frankenphp', null],
             'octane upgrade one' => [fn (Cipi $c) => $c->octane()->upgrade('shop'), 'POST', $base.'/frankenphp/upgrade', '{"app":"shop"}'],
             'octane upgrade all' => [fn (Cipi $c) => $c->octane()->upgrade(), 'POST', $base.'/frankenphp/upgrade', null],
+            'protocols status' => [fn (Cipi $c) => $c->protocols()->status(), 'GET', $base.'/firewall', null],
+            'protocols http2 on' => [fn (Cipi $c) => $c->protocols()->enableHttp2(), 'PUT', $base.'/firewall/http2', null],
+            'protocols http2 off' => [fn (Cipi $c) => $c->protocols()->disableHttp2(), 'DELETE', $base.'/firewall/http2', null],
+            'protocols http3 on' => [fn (Cipi $c) => $c->protocols()->enableHttp3(), 'PUT', $base.'/firewall/http3', null],
+            'protocols http3 off' => [fn (Cipi $c) => $c->protocols()->disableHttp3(), 'DELETE', $base.'/firewall/http3', null],
             'valkey list' => [fn (Cipi $c) => $c->valkey()->list(), 'GET', $base.'/valkey', null],
             'valkey isolate' => [fn (Cipi $c) => $c->valkey()->isolate('shop'), 'POST', $base.'/valkey/isolate', '{"app":"shop"}'],
             'valkey isolate empty' => [fn (Cipi $c) => $c->valkey()->isolate('shop', false), 'POST', $base.'/valkey/isolate', '{"app":"shop","copy":false}'],
