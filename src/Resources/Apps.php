@@ -43,11 +43,15 @@ final class Apps extends Resource
      *   - wordpress: releases, shared uploads, a generated wp-config.php. docroot
      *     "web" for Bedrock; a MySQL/MariaDB database named like the app unless db
      *     names another or no_db is true; node_build for its assets.
-     *   - symfony: releases, Composer, AssetMapper, Doctrine migrations. db creates
-     *     a database (engine goes with it); node_build for Encore or Vite.
+     *   - symfony: releases, Composer, AssetMapper, Doctrine migrations. A
+     *     database named like the app unless db or no_db, on engine; node_build
+     *     for Encore or Vite; worker (true for the async transport, or Messenger
+     *     transport names such as "high,async") and scheduler: true make its
+     *     workers with the app — both off unless sent.
      *   - laravel-rust: Laravel for Rust, compiled on deploy and switched
      *     blue/green (experimental). A database named like the app unless db or
-     *     no_db; queue and scheduler are on unless false; it takes build,
+     *     no_db; queue and scheduler are on unless false; ssr: true for Inertia
+     *     server-side rendering (one app per server); it takes build,
      *     health_path and node_version, not start, output or php.
      * A site uploaded over SFTP, with no repository, is a custom app (custom: true).
      * The panel checks the combination and answers 422 (ValidationException), or
@@ -95,6 +99,8 @@ final class Apps extends Resource
      *     framework?: string|null,
      *     queue?: bool|null,
      *     scheduler?: bool|null,
+     *     ssr?: bool|null,
+     *     worker?: bool|string|null,
      *     node_version?: string|null,
      *     build?: string|null,
      *     start?: string|null,
@@ -113,9 +119,9 @@ final class Apps extends Resource
      *
      * Accepts php, branch, repository, domain, env (the environment label, see
      * create()), and for Node apps node, node_version, build, start, output, and
-     * health_path. A Laravel Rust app also takes queue and scheduler (booleans:
-     * its queue worker and its scheduler, cipi/api ≥ 1.52.0), and refuses node,
-     * start and output. The panel answers 422 when nothing would change.
+     * health_path. A Laravel Rust app also takes queue, scheduler and ssr
+     * (booleans: its queue worker, its scheduler and Inertia server-side
+     * rendering, cipi/api ≥ 1.52.0), and refuses node, start and output. The panel answers 422 when nothing would change.
      *
      * When the edit changes repository or branch, Cipi CLI ≥ 5.6.0 re-checks the
      * deploy key and the app-edit result carries repository_access (see Jobs::get()).
@@ -134,6 +140,7 @@ final class Apps extends Resource
      *     health_path?: string|null,
      *     queue?: bool|null,
      *     scheduler?: bool|null,
+     *     ssr?: bool|null,
      * }|array<string, mixed>  $attributes
      * @return array<string, mixed>
      */
