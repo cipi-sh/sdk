@@ -156,6 +156,26 @@ $cipi->disk()->usage();
 $cipi->logs()->get('shop', type: 'laravel', perPage: 100);
 ```
 
+WordPress, Symfony and Laravel Rust apps (cipi/api 1.52.0+, Cipi 5.23.0+) are created with `framework`. Each deploys from Git with zero downtime, so `repository` is required, as for a Laravel app:
+
+```php
+// WordPress from Git (Bedrock: add 'docroot' => 'web'). Its database is made with it.
+$cipi->apps()->create(['user' => 'blog', 'domain' => 'blog.example.com',
+    'repository' => 'git@github.com:acme/blog.git', 'framework' => 'wordpress']);
+
+// Symfony with a PostgreSQL database
+$cipi->apps()->create(['user' => 'api', 'domain' => 'api.example.com',
+    'repository' => 'git@github.com:acme/api.git', 'framework' => 'symfony',
+    'db' => 'api', 'engine' => 'pgsql']);
+
+// Laravel Rust (experimental): compiled on deploy, blue/green. No scheduler here.
+$cipi->apps()->create(['user' => 'fast', 'domain' => 'fast.example.com',
+    'repository' => 'git@github.com:acme/fast.git', 'framework' => 'laravel-rust',
+    'scheduler' => false]);
+```
+
+`no_db` creates the app without a database; `queue` and `scheduler` (Laravel Rust, on by default) are also accepted by `apps()->update()`. `apps()->list()` and `apps()->get()` report `framework` (`wordpress`, `symfony`, `laravel-rust` or `null`). A site uploaded over SFTP, with no repository, is a custom app (`'custom' => true`).
+
 `db` (custom and Node apps, Cipi 5.18.0+) is the name of a new database to create with the app — `$cipi->apps()->create(['user' => 'blog', 'domain' => 'blog.example.com', 'custom' => true, 'docroot' => 'www', 'db' => 'wpblog'])` — linked to it, with its credentials in the job's `data.result.database`; `engine` picks its engine. A Laravel app is created with its own database.
 
 `node_build` (Laravel apps only) is the asset build Cipi runs inside every deploy, before the release goes live. It starts with `npm`, `npx`, `yarn`, `pnpm`, `bun`, or `node`, allows `&&` and `;`, refuses pipes, redirects, backticks, and `$( )`, and is at most 200 characters. The panel validates it and answers 422 (`ValidationException`) on a bad command or on a custom or Node app (Node apps take `build`). Needs cipi/api 1.34.0+ and Cipi CLI 5.6.0+.

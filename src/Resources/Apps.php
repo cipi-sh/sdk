@@ -37,6 +37,23 @@ final class Apps extends Resource
      * engine, octane, env; Node apps: node, framework, node_version, build, start,
      * output, health_path.
      *
+     * framework also names three app types of their own (cipi/api ≥ 1.52.0 and
+     * Cipi CLI ≥ 5.23.0), each deployed from Git with zero downtime, so repository
+     * is required as for a Laravel app:
+     *   - wordpress: releases, shared uploads, a generated wp-config.php. docroot
+     *     "web" for Bedrock; a MySQL/MariaDB database named like the app unless db
+     *     names another or no_db is true; node_build for its assets.
+     *   - symfony: releases, Composer, AssetMapper, Doctrine migrations. db creates
+     *     a database (engine goes with it); node_build for Encore or Vite.
+     *   - laravel-rust: Laravel for Rust, compiled on deploy and switched
+     *     blue/green (experimental). A database named like the app unless db or
+     *     no_db; queue and scheduler are on unless false; it takes build,
+     *     health_path and node_version, not start, output or php.
+     * A site uploaded over SFTP, with no repository, is a custom app (custom: true).
+     * The panel checks the combination and answers 422 (ValidationException), or
+     * 503 (ServerException) when the server's Cipi is older than 5.23.0. list()
+     * and get() report framework: wordpress, symfony, laravel-rust or null.
+     *
      * env is the environment label, production by default: staging, preview-42, and
      * so on. Lowercase letters, digits, - and _, 1 to 32 characters, starting with a
      * letter or digit (^[a-z0-9][a-z0-9_-]{0,31}$). It decides which cipi.yml the app
@@ -71,10 +88,13 @@ final class Apps extends Resource
      *     docroot?: string|null,
      *     engine?: string|null,
      *     db?: string|null,
+     *     no_db?: bool|null,
      *     octane?: string|bool|null,
      *     node_build?: string|null,
      *     node?: string|null,
      *     framework?: string|null,
+     *     queue?: bool|null,
+     *     scheduler?: bool|null,
      *     node_version?: string|null,
      *     build?: string|null,
      *     start?: string|null,
@@ -93,7 +113,9 @@ final class Apps extends Resource
      *
      * Accepts php, branch, repository, domain, env (the environment label, see
      * create()), and for Node apps node, node_version, build, start, output, and
-     * health_path. The panel answers 422 when nothing would change.
+     * health_path. A Laravel Rust app also takes queue and scheduler (booleans:
+     * its queue worker and its scheduler, cipi/api ≥ 1.52.0), and refuses node,
+     * start and output. The panel answers 422 when nothing would change.
      *
      * When the edit changes repository or branch, Cipi CLI ≥ 5.6.0 re-checks the
      * deploy key and the app-edit result carries repository_access (see Jobs::get()).
@@ -110,6 +132,8 @@ final class Apps extends Resource
      *     start?: string|null,
      *     output?: string|null,
      *     health_path?: string|null,
+     *     queue?: bool|null,
+     *     scheduler?: bool|null,
      * }|array<string, mixed>  $attributes
      * @return array<string, mixed>
      */
