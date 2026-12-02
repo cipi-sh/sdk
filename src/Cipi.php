@@ -30,6 +30,7 @@ use Cipi\Sdk\Resources\ObjectCache;
 use Cipi\Sdk\Resources\PageCache;
 use Cipi\Sdk\Resources\Packages;
 use Cipi\Sdk\Resources\PhpVersions;
+use Cipi\Sdk\Resources\Previews;
 use Cipi\Sdk\Resources\Protocols;
 use Cipi\Sdk\Resources\Proxies;
 use Cipi\Sdk\Resources\Redirects;
@@ -37,10 +38,12 @@ use Cipi\Sdk\Resources\Run;
 use Cipi\Sdk\Resources\Rust;
 use Cipi\Sdk\Resources\Search;
 use Cipi\Sdk\Resources\Server;
+use Cipi\Sdk\Resources\ServerDomain;
 use Cipi\Sdk\Resources\Services;
 use Cipi\Sdk\Resources\Smtp;
 use Cipi\Sdk\Resources\SshKeys;
 use Cipi\Sdk\Resources\Valkey;
+use Cipi\Sdk\Resources\Webhooks;
 use Cipi\Sdk\Resources\Ssl;
 use Cipi\Sdk\Resources\Sync;
 use Cipi\Sdk\Resources\Updates;
@@ -176,6 +179,24 @@ final class Cipi
     public function rust(): Rust
     {
         return new Rust($this->client);
+    }
+
+    /** The server's own wildcard domain: webhooks Cipi answers, a name for the API, previews (API 1.53+, Cipi 5.24+). */
+    public function serverDomain(): ServerDomain
+    {
+        return new ServerDomain($this->client);
+    }
+
+    /** The Git webhook of an app, of every type: who answers a push, automatic deploys, a new secret (API 1.53+, Cipi 5.24+). */
+    public function webhooks(): Webhooks
+    {
+        return new Webhooks($this->client);
+    }
+
+    /** Previews of a branch: an app of its own under the server's domain, removed with the branch (API 1.53+, Cipi 5.24+). */
+    public function previews(): Previews
+    {
+        return new Previews($this->client);
     }
 
     public function deploys(): Deploys

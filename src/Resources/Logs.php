@@ -7,7 +7,13 @@ namespace Cipi\Sdk\Resources;
 final class Logs extends Resource
 {
     /**
-     * @param  'all'|'nginx'|'php'|'worker'|'deploy'|'laravel'|null  $type
+     * `app` is the application's own log, whatever the app is (API 1.53+):
+     * Laravel's `storage/logs`, Symfony's `var/log`, WordPress's debug log,
+     * what a Node or a Laravel Rust process prints. Each is also a type by
+     * its name; the log of another kind of app is a 422. The answer's
+     * `available_types` lists the ones this app has, `app_log` its own.
+     *
+     * @param  'all'|'app'|'nginx'|'php'|'worker'|'deploy'|'laravel'|'symfony'|'wordpress'|'node'|'rust'|null  $type
      * @return array<string, mixed>
      */
     public function get(string $app, ?string $type = null, ?int $page = null, ?int $perPage = null): array
