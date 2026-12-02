@@ -104,6 +104,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `logs()` | nginx, php, worker, deploy, laravel |
 | `aliases()`, `www()`, `redirects()`, `proxies()` | domains, apex redirects, path redirects, prefix proxies |
 | `node()` | Node runtimes (list, install, upgrade, default, remove), app status, blue/green restart |
+| `rust()` | The Rust toolchain of Laravel Rust apps: status, install, update, prune, an app's build cache (API 1.52+, Cipi 5.23+) |
 | `deploys()` | deploy, rollback, unlock, live status, history, last run of every app, audit ledger |
 | `ssl()` | install a certificate (HTTP-01 or Cloudflare DNS-01), force HTTPS, DNS accounts |
 | `databases()` | engines, create, link to an app, backup, restore from the server or from a local dump, password |
@@ -155,6 +156,26 @@ $cipi->disk()->usage();
 
 $cipi->logs()->get('shop', type: 'laravel', perPage: 100);
 ```
+
+WordPress, Symfony and Laravel Rust apps (cipi/api 1.52.0+, Cipi 5.23.0+) are created with `framework`. Each deploys from Git with zero downtime, so `repository` is required, as for a Laravel app:
+
+```php
+// WordPress from Git (Bedrock: add 'docroot' => 'web'). Its database is made with it.
+$cipi->apps()->create(['user' => 'blog', 'domain' => 'blog.example.com',
+    'repository' => 'git@github.com:acme/blog.git', 'framework' => 'wordpress']);
+
+// Symfony on PostgreSQL (its database is made with it), with a Messenger worker and the Scheduler's
+$cipi->apps()->create(['user' => 'api', 'domain' => 'api.example.com',
+    'repository' => 'git@github.com:acme/api.git', 'framework' => 'symfony',
+    'engine' => 'pgsql', 'worker' => 'async', 'scheduler' => true]);
+
+// Laravel Rust (experimental): compiled on deploy, blue/green. Inertia SSR on, no scheduler.
+$cipi->apps()->create(['user' => 'fast', 'domain' => 'fast.example.com',
+    'repository' => 'git@github.com:acme/fast.git', 'framework' => 'laravel-rust',
+    'ssr' => true, 'scheduler' => false]);
+```
+
+`no_db` creates the app without a database (WordPress, Symfony and Laravel Rust get one named like the app); `queue`, `scheduler` and `ssr` (Laravel Rust) are also accepted by `apps()->update()`. A Symfony app's `worker` is `true` for the `async` transport or a list such as `'high,async'`. `apps()->list()` and `apps()->get()` report `framework` (`wordpress`, `symfony`, `laravel-rust` or `null`). A site uploaded over SFTP, with no repository, is a custom app (`'custom' => true`).
 
 `db` (custom and Node apps, Cipi 5.18.0+) is the name of a new database to create with the app — `$cipi->apps()->create(['user' => 'blog', 'domain' => 'blog.example.com', 'custom' => true, 'docroot' => 'www', 'db' => 'wpblog'])` — linked to it, with its credentials in the job's `data.result.database`; `engine` picks its engine. A Laravel app is created with its own database.
 
@@ -380,6 +401,11 @@ location ^~ /downloads/ {
 NGINX);
 
 $cipi->nginx()->reset('shop');
+
+// Names under another app's wildcard, held until they have HTTPS of their own
+foreach ($cipi->nginx()->wildcards()['data']['names'] as $held) {
+    $cipi->wait($cipi->ssl()->install($held['app']));   // crm.example.com under *.example.com
+}
 ```
 
 Cipi keeps the directives and includes them in the app's server block, so they survive every change of the vhost. `update()` is synchronous: `nginx -t` runs before the reload, and a refused text changes nothing — a `ValidationException` (422) with the reason. From the API a subset of nginx's language is taken (no `access_log` path, `include`, `listen`, `server_name`, `*_pass`): reverse proxies are `proxies()`, redirects `redirects()`, and the whole language is `cipi nginx edit <app>` at the server.
@@ -483,6 +509,21 @@ $cipi->wait($cipi->node()->remove(20));
 ```
 
 Each is a job and needs the `node-runtimes-manage` ability, cipi/api 1.39.0+ and Cipi CLI 5.9.0+. Existing tokens do not get the ability automatically.
+
+### The Rust toolchain
+
+```php
+$rust = $cipi->rust()->status()['data'];
+$rust['version'];        // '1.99.0', the server's stable Rust — null when it is not installed
+$rust['toolchains'];     // [['name' => '1.99.0', 'apps' => ['fast']]]: what a rust-toolchain.toml pins
+$rust['apps'];           // every Laravel Rust app: queue, scheduler, ssr, reverb, toolchain
+
+$cipi->wait($cipi->rust()->update());        // the latest stable; apps are rebuilt by their next deploy
+$cipi->wait($cipi->rust()->prune());         // toolchains no app builds with any more
+$cipi->wait($cipi->rust()->clean('fast'));   // one app's build cache
+```
+
+`install()`, `update()` and `prune()` need `node-runtimes-manage`, `clean()` `node-manage`, `status()` `node-view`; cipi/api 1.52.0+ and Cipi 5.23.0+. Removing Rust is a command of the server.
 
 ### Databases: link and restore a local dump
 

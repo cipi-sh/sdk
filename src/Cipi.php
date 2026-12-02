@@ -34,6 +34,7 @@ use Cipi\Sdk\Resources\Protocols;
 use Cipi\Sdk\Resources\Proxies;
 use Cipi\Sdk\Resources\Redirects;
 use Cipi\Sdk\Resources\Run;
+use Cipi\Sdk\Resources\Rust;
 use Cipi\Sdk\Resources\Search;
 use Cipi\Sdk\Resources\Server;
 use Cipi\Sdk\Resources\Services;
@@ -169,6 +170,12 @@ final class Cipi
     public function node(): NodeApps
     {
         return new NodeApps($this->client);
+    }
+
+    /** The Rust toolchain of Laravel Rust apps (API 1.52+, Cipi 5.23+). */
+    public function rust(): Rust
+    {
+        return new Rust($this->client);
     }
 
     public function deploys(): Deploys
