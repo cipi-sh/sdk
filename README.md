@@ -98,13 +98,16 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
 | `authJson()` | shared Composer `auth.json` (not Basic Auth) |
 | `artisan()` | Artisan as an async job (`tinker` is rejected by the panel) |
-| `run()` | whitelisted non-interactive commands |
+| `run()` | whitelisted non-interactive commands; `commandsFor($app)` adds what is worth running in an app by its type — WP-CLI, the Symfony console, npm (API 1.53+) |
 | `deployConfig()` | structured Deployer options; with Cipi 5.18.0+ also `build_timeout` and `step_timeout` — seconds the frontend build and every other command of a deploy may run |
 | `yml()` | the app's `cipi.yml`: status and plan, apply, auto-apply on / off |
-| `logs()` | nginx, php, worker, deploy, laravel |
+| `logs()` | the app's own log (`app`: Laravel's, Symfony's, WordPress's, a Node process's), nginx, php, worker, deploy |
 | `aliases()`, `www()`, `redirects()`, `proxies()` | domains, apex redirects, path redirects, prefix proxies |
 | `node()` | Node runtimes (list, install, upgrade, default, remove), app status, blue/green restart |
 | `rust()` | The Rust toolchain of Laravel Rust apps: status, install, update, prune, an app's build cache (API 1.52+, Cipi 5.23+) |
+| `serverDomain()` | the server's own wildcard domain: show, set and remove (jobs), write the webhook endpoints again (API 1.53+, Cipi 5.24+) |
+| `webhooks()` | the Git webhook of an app, of every type: who answers a push, automatic deploys on / off, a new secret (API 1.53+, Cipi 5.24+) |
+| `previews()` | previews of a branch: list, create, keep, delete (API 1.53+, Cipi 5.24+) |
 | `deploys()` | deploy, rollback, unlock, live status, history, last run of every app, audit ledger |
 | `ssl()` | install a certificate (HTTP-01 or Cloudflare DNS-01), force HTTPS, DNS accounts |
 | `databases()` | engines, create, link to an app, backup, restore from the server or from a local dump, password |
@@ -524,6 +527,63 @@ $cipi->wait($cipi->rust()->clean('fast'));   // one app's build cache
 ```
 
 `install()`, `update()` and `prune()` need `node-runtimes-manage`, `clean()` `node-manage`, `status()` `node-view`; cipi/api 1.52.0+ and Cipi 5.23.0+. Removing Rust is a command of the server.
+
+### The server's domain, webhooks without cipi/agent, previews
+
+With cipi/api 1.53.0+ on Cipi 5.24.0+ a server can have a domain of its own: one wildcard record that points at it — `*.example.com`, or a level down, `*.cipi.example.com`. Under it Cipi answers the Git webhook of every app, so a Laravel app deploys on push with nothing installed in it, and makes previews of a branch.
+
+```php
+// Set it: a job that checks the DNS first, then issues the certificate of webhooks.example.com.
+$cipi->wait($cipi->serverDomain()->set('*.example.com'));
+
+$domain = $cipi->serverDomain()->show()['data'];
+$domain['webhooks']['url'];      // "https://webhooks.example.com/<app>"
+$domain['api_suggestion'];       // "api.example.com"
+$domain['previews'];             // every preview under the domain
+```
+
+`set()` and `remove()` return jobs (`server-domain-set`, `server-domain-remove`); `sync()` writes every app's webhook endpoint again and answers at once. What cannot work — not a domain, previews under a domain being left — is a 422 before anything is queued; a record that does not reach the server is the job's failure, in the CLI's words. Abilities: `apps-view` to read, `nginx-manage` to change.
+
+**The webhook of an app**, whatever its type (`apps-edit`: the answer has the secret):
+
+```php
+$hook = $cipi->webhooks()->show('shop')['data'];
+$hook['mode'];   // "agent": cipi/agent answers, on the app's domain — where it is installed it comes first
+                 // "server": Cipi answers on webhooks.<domain>/<app>
+                 // "app": Cipi answers on the app's own domain (WordPress, Symfony, Node, custom)
+$hook['url'];    // what the Git provider calls
+$hook['token'];  // its secret
+
+$cipi->webhooks()->disableAuto('shop');   // a push is ignored; deploys you ask for still run
+$cipi->webhooks()->enableAuto('shop');    // the default
+
+$new = $cipi->webhooks()->rotate('shop');
+$new['registered'];   // false: the provider still has the old secret — set $new['data']['token'] there
+```
+
+**Previews of a branch** — an app of its own on `<app>-<branch>-<random>.<domain>`, with its database and certificate, deployed at every push to the branch and removed when the branch is deleted from the repository:
+
+```php
+use Cipi\Sdk\Resources\Previews;
+
+$job = $cipi->wait($cipi->previews()->create('shop', 'feature/new-cart', ['db' => Previews::DB_COPY]));
+$job['data']['result']['preview'];   // "shopnewcart7asfy": the preview is an app by this name
+$job['data']['result']['url'];       // "https://shop-new-cart-7asfy.example.com"
+
+$cipi->previews()->list('shop')['data']['previews'];
+$cipi->previews()->keep('shopnewcart7asfy');            // stays when its branch is deleted
+$cipi->wait($cipi->previews()->delete('shopnewcart7asfy'));
+```
+
+`db` is `empty` (the default), `copy` or `none` (not for a Laravel app); `deploy: false` and `ssl: false` skip the first deploy and the certificate. A preview is made like its app — type, PHP, build, the `.env` without the app's own keys — with the environment `preview`, so `cipi-preview.yml` is read before `cipi.yml`. For Laravel, WordPress, Symfony, Node and Laravel Rust apps.
+
+**A public repository that is not yours** is deployed with `public`: it is read over https, with no deploy key and no webhook — only its owner can add one — so it deploys when asked, never on push.
+
+```php
+$cipi->apps()->create(['user' => 'docs', 'domain' => 'docs.example.com', 'repository' => 'https://github.com/laravel/docs.git', 'public' => true]);
+```
+
+`apps()->list()` and `apps()->get()` report `kind` (`laravel`, `wordpress`, `symfony`, `laravel-rust`, `node`, `custom`), `preview_of`, `public_repository` and `webhook_auto`. With the same versions `env()` and `deployConfig()` work on WordPress, Symfony, Node and Laravel Rust apps, `run()->commandsFor($app)` suggests commands by type, and `logs()->get($app, 'app')` reads the application's own log.
 
 ### Databases: link and restore a local dump
 
