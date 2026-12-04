@@ -109,7 +109,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `webhooks()` | the Git webhook of an app, of every type: who answers a push, automatic deploys on / off, a new secret (API 1.53+, Cipi 5.24+) |
 | `previews()` | previews of a branch: list, create, keep, delete (API 1.53+, Cipi 5.24+) |
 | `deploys()` | deploy, rollback, unlock, live status, history, last run of every app, audit ledger |
-| `ssl()` | install a certificate (HTTP-01 or Cloudflare DNS-01), force HTTPS, DNS accounts |
+| `ssl()` | install a certificate (HTTP-01 or Cloudflare DNS-01), force HTTPS, DNS accounts; a certificate of your own: show, install, remove (API 1.54+, Cipi 5.25+) |
 | `databases()` | engines, create, link to an app, backup, restore from the server or from a local dump, password |
 | `backups()` | backup status, the setup on the server, S3 buckets and SFTP servers on a par, profiles, runs, run now, verify, the encryption key, the retention |
 | `php()`, `ssh()`, `services()`, `smtp()` | PHP versions, cipi user keys, services, SMTP |
@@ -154,6 +154,11 @@ $cipi->databases()->create('shop', 'pgsql');
 $cipi->redirects()->add('shop', '/blog/', 'https://blog.example.com', 301, true);
 
 $cipi->ssl()->install('shop', dns: 'cloudflare', account: 'prod', wildcard: true);
+
+// A certificate of your own, served instead of the Let's Encrypt one
+$cipi->ssl()->installCustomFromFiles('shop', '/secure/fullchain.pem', '/secure/privkey.pem');
+$cipi->ssl()->custom('shop')['data']['days_left'];   // nothing renews it: watch this
+$cipi->ssl()->removeCustom('shop');                  // back to Let's Encrypt
 
 $cipi->disk()->usage();
 
@@ -216,6 +221,8 @@ $env = $cipi->apps()->get('shop')['data']['env'] ?? 'production';
 ```
 
 `limits()->update()` is an async job. Pass `disk_limit_gb: null` to clear the soft limit. DNS-01 and the disk limit need Cipi CLI 5.5.0+. `disk()` needs CLI 5.5.2 (older hosts return 503). `ssl()->setDnsAccount()` is synchronous, so the Cloudflare token is not queued, and the panel never returns it.
+
+**A certificate of your own** (API 1.54+, Cipi 5.25+) — one bought from a CA, issued by a company's CA or made by hand — is installed with `ssl()->installCustom($app, $certificate, $privateKey, $chain)` (PEM text) or `ssl()->installCustomFromFiles($app, $certificateFile, $privateKeyFile, $chainFile)`. The call is synchronous: the private key is handed to the server in that request, and is never queued, stored by the API or returned. What the server refuses — a key that is not the certificate's, an expired certificate, one that is not valid for the app's domain — is a `ValidationException` in its words; `notes` in the answer lists what it only warned about (an alias the certificate does not cover, an expiry within 30 days, a missing chain). `ssl()->custom($app)` says whether the app has one, whether it is served with it, its `names`, `issuer`, `expires_at` and `days_left` — never the certificate or the key. Nothing renews it: install the next one the same way. `ssl()->removeCustom($app)` goes back to the Let's Encrypt certificate (or to `http://` when the app has none), and `ssl()->install($app, replaceCustom: true)` issues Let's Encrypt's over it — without `replaceCustom` that is a `ConflictException`.
 
 Changing monitor thresholds and Cloudflare's side of Zero Trust (the tunnel, its hostnames, Access, its locks) stay on the server CLI. The API exposes those as read-only, and so does this SDK; the mesh network is managed from here too (below). Disk usage is read-only too; the per-app limit is `limits()`.
 

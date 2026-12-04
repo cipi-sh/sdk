@@ -463,6 +463,56 @@ final class ClientTest extends TestCase
         }
     }
 
+    public function test_a_certificate_of_your_own_is_read_from_the_files_a_ca_gives(): void
+    {
+        $dir = sys_get_temp_dir().'/cipi-sdk-cert-'.bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        $cert = "-----BEGIN CERTIFICATE-----\nleaf\n-----END CERTIFICATE-----\n";
+        $key = "-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n";
+        $chain = "-----BEGIN CERTIFICATE-----\nintermediate\n-----END CERTIFICATE-----\n";
+        file_put_contents($dir.'/cert.pem', $cert);
+        file_put_contents($dir.'/key.pem', $key);
+        file_put_contents($dir.'/chain.pem', $chain);
+        $transport = new FakeTransport;
+
+        try {
+            $this->client($transport)->ssl()->installCustomFromFiles('shop', $dir.'/cert.pem', $dir.'/key.pem', $dir.'/chain.pem');
+        } finally {
+            array_map('unlink', glob($dir.'/*') ?: []);
+            rmdir($dir);
+        }
+
+        $this->assertCount(1, $transport->calls);
+        $this->assertSame('PUT', $transport->calls[0]['method']);
+        $this->assertSame('https://panel.test/api/apps/shop/ssl/custom', $transport->calls[0]['url']);
+        $this->assertSame(
+            ['certificate' => $cert, 'private_key' => $key, 'chain' => $chain],
+            json_decode((string) $transport->calls[0]['body'], true),
+        );
+    }
+
+    public function test_a_path_or_a_missing_file_is_not_sent_as_a_certificate(): void
+    {
+        $transport = new FakeTransport;
+        $ssl = $this->client($transport)->ssl();
+        $key = "-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n";
+
+        foreach ([
+            fn () => $ssl->installCustom('shop', '/etc/ssl/shop/fullchain.pem', $key),
+            fn () => $ssl->installCustom('shop', "-----BEGIN CERTIFICATE-----\nleaf\n-----END CERTIFICATE-----\n", '/etc/ssl/shop/privkey.pem'),
+            fn () => $ssl->installCustomFromFiles('shop', '/nonexistent/cert.pem', '/nonexistent/key.pem'),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('What is not a certificate and its key left for the panel');
+            } catch (ConfigurationException $e) {
+                $this->assertStringNotContainsString('-----BEGIN PRIVATE KEY-----', $e->getMessage());
+            }
+        }
+
+        $this->assertSame([], $transport->calls);
+    }
+
     #[DataProvider('endpoints')]
     public function test_resources_call_the_panel_routes(callable $call, string $method, string $url, ?string $body): void
     {
@@ -539,6 +589,11 @@ final class ClientTest extends TestCase
             'search' => [fn (Cipi $c) => $c->search()->enable('shop'), 'POST', $base.'/apps/shop/search/enable', null],
             'ssl install' => [fn (Cipi $c) => $c->ssl()->install('shop'), 'POST', $base.'/apps/shop/ssl', null],
             'ssl install dns' => [fn (Cipi $c) => $c->ssl()->install('shop', dns: 'cloudflare', account: 'prod', wildcard: false), 'POST', $base.'/apps/shop/ssl', '{"dns":"cloudflare","account":"prod","wildcard":false}'],
+            'ssl install over a certificate of your own' => [fn (Cipi $c) => $c->ssl()->install('shop', replaceCustom: true), 'POST', $base.'/apps/shop/ssl', '{"replace_custom":true}'],
+            'ssl custom show' => [fn (Cipi $c) => $c->ssl()->custom('shop'), 'GET', $base.'/apps/shop/ssl/custom', null],
+            'ssl custom install' => [fn (Cipi $c) => $c->ssl()->installCustom('shop', "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n", "-----BEGIN PRIVATE KEY-----\nBBB\n-----END PRIVATE KEY-----\n"), 'PUT', $base.'/apps/shop/ssl/custom', '{"certificate":"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n","private_key":"-----BEGIN PRIVATE KEY-----\nBBB\n-----END PRIVATE KEY-----\n"}'],
+            'ssl custom install, the chain apart' => [fn (Cipi $c) => $c->ssl()->installCustom('shop', '-----BEGIN CERTIFICATE-----', '-----BEGIN PRIVATE KEY-----', '-----BEGIN CERTIFICATE-----'), 'PUT', $base.'/apps/shop/ssl/custom', '{"certificate":"-----BEGIN CERTIFICATE-----","private_key":"-----BEGIN PRIVATE KEY-----","chain":"-----BEGIN CERTIFICATE-----"}'],
+            'ssl custom remove' => [fn (Cipi $c) => $c->ssl()->removeCustom('shop'), 'DELETE', $base.'/apps/shop/ssl/custom', null],
             'ssl dns list' => [fn (Cipi $c) => $c->ssl()->dnsAccounts(), 'GET', $base.'/ssl/dns', null],
             'ssl dns set' => [fn (Cipi $c) => $c->ssl()->setDnsAccount('cf-token-value-xxxxxxxx', 'prod'), 'PUT', $base.'/ssl/dns', '{"name":"prod","token":"cf-token-value-xxxxxxxx"}'],
             'ssl dns remove' => [fn (Cipi $c) => $c->ssl()->removeDnsAccount('prod'), 'DELETE', $base.'/ssl/dns/prod', null],
