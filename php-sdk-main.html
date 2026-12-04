@@ -298,9 +298,17 @@ CIPI_ALLOW_HTTP=false</pre>
 
 <span class="nv">$cipi</span>-&gt;ssl()-&gt;dnsAccounts();
 <span class="nv">$cipi</span>-&gt;ssl()-&gt;setDnsAccount(<span class="nv">$cloudflareToken</span>, <span class="s">'prod'</span>);
-<span class="nv">$cipi</span>-&gt;ssl()-&gt;removeDnsAccount(<span class="s">'prod'</span>);</pre>
+<span class="nv">$cipi</span>-&gt;ssl()-&gt;removeDnsAccount(<span class="s">'prod'</span>);
+
+<span class="c">// A certificate of your own, served instead of the Let's Encrypt one</span>
+<span class="nv">$cipi</span>-&gt;ssl()-&gt;installCustomFromFiles(<span class="s">'shop'</span>, <span class="s">'/secure/fullchain.pem'</span>, <span class="s">'/secure/privkey.pem'</span>);
+<span class="nv">$cipi</span>-&gt;ssl()-&gt;installCustom(<span class="s">'shop'</span>, <span class="nv">$certificatePem</span>, <span class="nv">$privateKeyPem</span>, <span class="nv">$chainPem</span>);
+<span class="nv">$cipi</span>-&gt;ssl()-&gt;custom(<span class="s">'shop'</span>);          <span class="c">// installed, active, names, issuer, expires_at, days_left</span>
+<span class="nv">$cipi</span>-&gt;ssl()-&gt;removeCustom(<span class="s">'shop'</span>);    <span class="c">// back to Let's Encrypt</span>
+<span class="nv">$cipi</span>-&gt;ssl()-&gt;install(<span class="s">'shop'</span>, replaceCustom: <span class="k">true</span>);</pre>
                 </div>
                 <p><code>ssl()-&gt;install()</code> with no options reissues the certificate as it was last issued. DNS-01 (<code>dns: 'cloudflare'</code>), <code>wildcard</code>, and <code>http: true</code> (back to HTTP-01) need Cipi CLI 5.5.0+; reissuing DNS-01 with an empty body needs 5.5.1. <code>setDnsAccount()</code> is synchronous, so the token is not queued and is never returned. <code>removeDnsAccount()</code> returns 409 while a certificate still renews with that account.</p>
+                <p>A certificate of your own &mdash; one bought from a CA, issued by a company's CA or made by hand &mdash; is installed with <code>installCustom()</code> (PEM text) or <code>installCustomFromFiles()</code>, and is served instead of the Let's Encrypt one. The call is synchronous: the private key is handed to the server in that request and is never queued, stored by the API or returned. A key that is not the certificate's, an expired certificate or one that is not valid for the app's domain is a <code>ValidationException</code> in the server's words; <code>notes</code> in the answer lists what it only warned about. Nothing renews such a certificate: <code>custom()</code> gives <code>expires_at</code> and <code>days_left</code>, and the next one is installed the same way. <code>removeCustom()</code> goes back to the Let's Encrypt certificate; <code>install($app, replaceCustom: true)</code> issues Let's Encrypt's over it, and without <code>replaceCustom</code> is a <code>ConflictException</code>.</p>
                 <p>Redirect and proxy writes are synchronous on the panel: Nginx is tested and the previous vhost is restored if the test fails. The proxy loopback guard cannot be bypassed from the API. Node apps use <code>node()-&gt;runtimes()</code>, <code>node()-&gt;status($app)</code>, and <code>node()-&gt;restart($app)</code> (restart is a job).</p>
             </div>
 

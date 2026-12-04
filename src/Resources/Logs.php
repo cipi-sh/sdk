@@ -13,7 +13,7 @@ final class Logs extends Resource
      * its name; the log of another kind of app is a 422. The answer's
      * `available_types` lists the ones this app has, `app_log` its own.
      *
-     * @param  'all'|'app'|'nginx'|'php'|'worker'|'deploy'|'laravel'|'symfony'|'wordpress'|'node'|'rust'|null  $type
+     * @param  'all'|'app'|'nginx'|'php'|'worker'|'deploy'|'laravel'|'symfony'|'wordpress'|'node'|'rust'|'go'|null  $type
      * @return array<string, mixed>
      */
     public function get(string $app, ?string $type = null, ?int $page = null, ?int $perPage = null): array

@@ -4,14 +4,23 @@ declare(strict_types=1);
 
 namespace Cipi\Sdk\Resources;
 
+use Cipi\Sdk\Exception\ConfigurationException;
+
 final class Ssl extends Resource
 {
+    /** What the panel takes for a certificate, its chain and its key together. */
+    private const CUSTOM_MAX_BYTES = 262144;
+
     /**
      * Issue or reissue the app certificate.
      *
      * Omit the options to reissue as the certificate was last issued. Pass dns: "cloudflare"
      * for DNS-01, wildcard to add or drop *.<apex>, or http: true to go back to HTTP-01.
      * Requires Cipi CLI ≥ 5.5.0 for DNS-01 and ≥ 5.5.1 to reissue DNS-01 without a body.
+     *
+     * An app served with a certificate of your own (custom()) is a 409
+     * (ConflictException) unless replaceCustom is true: Let's Encrypt's then
+     * takes its place once issued, and yours is removed (cipi/api ≥ 1.54.0, Cipi ≥ 5.25.0).
      *
      * @return array<string, mixed>
      */
@@ -21,12 +30,14 @@ final class Ssl extends Resource
         ?string $account = null,
         ?bool $wildcard = null,
         ?bool $http = null,
+        ?bool $replaceCustom = null,
     ): array {
         $body = $this->withoutNulls([
             'dns' => $dns,
             'account' => $account,
             'wildcard' => $wildcard,
             'http' => $http,
+            'replace_custom' => $replaceCustom,
         ]);
 
         return $this->client->post($this->appPath($app).'/ssl', $body === [] ? null : $body);
@@ -40,6 +51,86 @@ final class Ssl extends Resource
     public function force(string $app): array
     {
         return $this->client->post($this->appPath($app).'/ssl/force');
+    }
+
+    /**
+     * The certificate of its own an app has — one bought from a CA, issued by
+     * a company's CA or made by hand, served instead of the Let's Encrypt one.
+     *
+     * `data`: `installed`, `active` (the app is served with it), `names`,
+     * `subject`, `issuer`, `self_signed`, `not_before`, `not_after` (as openssl
+     * prints them), `expires_at` (ISO 8601), `days_left`, `chain_length`,
+     * `fingerprint_sha256`. Never the certificate, never the key.
+     *
+     * Needs cipi/api ≥ 1.54.0 and Cipi ≥ 5.25.0; on an older core the panel
+     * answers 503 (ServerException).
+     *
+     * @return array<string, mixed>
+     */
+    public function custom(string $app): array
+    {
+        return $this->client->get($this->appPath($app).'/ssl/custom');
+    }
+
+    /**
+     * Install a certificate of your own, or the next one over the one installed.
+     * Synchronous: the private key is handed to the server in this request and
+     * is never queued, stored by the panel's API or returned.
+     *
+     * $certificate is the PEM certificate — with its chain after it, as in a
+     * fullchain.pem, or the chain in $chain. $privateKey is its PEM key, without
+     * a passphrase.
+     *
+     * 422 (ValidationException), in the server's words: a key that is not the
+     * certificate's, an expired certificate, one that is not valid for the
+     * app's domain. `notes` lists what the server only warned about: an alias
+     * the certificate does not cover, an expiry within 30 days, a missing chain.
+     * Nothing renews such a certificate: custom() says when it expires.
+     *
+     * @return array<string, mixed>
+     */
+    public function installCustom(string $app, string $certificate, string $privateKey, ?string $chain = null): array
+    {
+        if (! str_contains($certificate, '-----BEGIN ')) {
+            throw new ConfigurationException('The certificate is not PEM text. Pass the content of the file, or use installCustomFromFiles().');
+        }
+        if (! str_contains($privateKey, 'PRIVATE KEY-----')) {
+            throw new ConfigurationException('The private key is not PEM text. Pass the content of the file, or use installCustomFromFiles().');
+        }
+
+        return $this->client->put($this->appPath($app).'/ssl/custom', $this->withoutNulls([
+            'certificate' => $certificate,
+            'private_key' => $privateKey,
+            'chain' => $chain !== null && trim($chain) !== '' ? $chain : null,
+        ]));
+    }
+
+    /**
+     * installCustom() with the files a CA gives: the certificate (or the full
+     * chain), its key and, when it is a file of its own, the chain.
+     *
+     * @return array<string, mixed>
+     */
+    public function installCustomFromFiles(string $app, string $certificateFile, string $privateKeyFile, ?string $chainFile = null): array
+    {
+        return $this->installCustom(
+            $app,
+            $this->pemFile($certificateFile, 'certificate'),
+            $this->pemFile($privateKeyFile, 'private key'),
+            $chainFile !== null ? $this->pemFile($chainFile, 'chain') : null,
+        );
+    }
+
+    /**
+     * Remove the certificate of your own: the app is served with its Let's
+     * Encrypt (or Cloudflare Origin CA) certificate again, or over http:// when
+     * it has none — `notes` says which. 404 (NotFoundException) when the app has none.
+     *
+     * @return array<string, mixed>
+     */
+    public function removeCustom(string $app): array
+    {
+        return $this->client->delete($this->appPath($app).'/ssl/custom');
     }
 
     /**
@@ -75,5 +166,22 @@ final class Ssl extends Resource
     public function removeDnsAccount(string $account): array
     {
         return $this->client->delete('/ssl/dns/'.$this->client->segment($account));
+    }
+
+    private function pemFile(string $path, string $what): string
+    {
+        if (! is_file($path) || ! is_readable($path)) {
+            throw new ConfigurationException("The {$what} file does not exist or is not readable.");
+        }
+        $size = filesize($path);
+        if ($size === false || $size < 1 || $size > self::CUSTOM_MAX_BYTES) {
+            throw new ConfigurationException("The {$what} file is empty, or too large to be a {$what}.");
+        }
+        $text = file_get_contents($path);
+        if ($text === false) {
+            throw new ConfigurationException("The {$what} file could not be read.");
+        }
+
+        return $text;
     }
 }

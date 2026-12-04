@@ -15,7 +15,7 @@ namespace Cipi\Sdk\Resources;
  * `cipi-preview.yml` in the repository is read before `cipi.yml`.
  *
  * Needs a server domain (serverDomain()), cipi/api ≥ 1.53.0 and Cipi ≥
- * 5.24.0. For Laravel, WordPress, Symfony, Node and Laravel Rust apps.
+ * 5.24.0. For Laravel, WordPress, Symfony, Node, Laravel Rust and Laravel Go apps.
  */
 final class Previews extends Resource
 {

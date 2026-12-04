@@ -15,20 +15,21 @@ use Cipi\Sdk\Resources\DeployConfig;
 use Cipi\Sdk\Resources\Deploys;
 use Cipi\Sdk\Resources\Disk;
 use Cipi\Sdk\Resources\Env;
+use Cipi\Sdk\Resources\Go;
 use Cipi\Sdk\Resources\Health;
 use Cipi\Sdk\Resources\IpWhitelist;
 use Cipi\Sdk\Resources\Jobs;
 use Cipi\Sdk\Resources\Limits;
 use Cipi\Sdk\Resources\Logs;
 use Cipi\Sdk\Resources\Metrics;
-use Cipi\Sdk\Resources\Notifications;
 use Cipi\Sdk\Resources\Monitor;
 use Cipi\Sdk\Resources\Nginx;
 use Cipi\Sdk\Resources\NodeApps;
-use Cipi\Sdk\Resources\Octane;
+use Cipi\Sdk\Resources\Notifications;
 use Cipi\Sdk\Resources\ObjectCache;
-use Cipi\Sdk\Resources\PageCache;
+use Cipi\Sdk\Resources\Octane;
 use Cipi\Sdk\Resources\Packages;
+use Cipi\Sdk\Resources\PageCache;
 use Cipi\Sdk\Resources\PhpVersions;
 use Cipi\Sdk\Resources\Previews;
 use Cipi\Sdk\Resources\Protocols;
@@ -42,11 +43,11 @@ use Cipi\Sdk\Resources\ServerDomain;
 use Cipi\Sdk\Resources\Services;
 use Cipi\Sdk\Resources\Smtp;
 use Cipi\Sdk\Resources\SshKeys;
-use Cipi\Sdk\Resources\Valkey;
-use Cipi\Sdk\Resources\Webhooks;
 use Cipi\Sdk\Resources\Ssl;
 use Cipi\Sdk\Resources\Sync;
 use Cipi\Sdk\Resources\Updates;
+use Cipi\Sdk\Resources\Valkey;
+use Cipi\Sdk\Resources\Webhooks;
 use Cipi\Sdk\Resources\Www;
 use Cipi\Sdk\Resources\Yml;
 use Cipi\Sdk\Resources\ZeroTrust;
@@ -179,6 +180,12 @@ final class Cipi
     public function rust(): Rust
     {
         return new Rust($this->client);
+    }
+
+    /** The Go of Laravel Go apps (API 1.54+, Cipi 5.25+). */
+    public function go(): Go
+    {
+        return new Go($this->client);
     }
 
     /** The server's own wildcard domain: webhooks Cipi answers, a name for the API, previews (API 1.53+, Cipi 5.24+). */

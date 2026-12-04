@@ -53,10 +53,15 @@ final class Apps extends Resource
      *     no_db; queue and scheduler are on unless false; ssr: true for Inertia
      *     server-side rendering (one app per server); it takes build,
      *     health_path and node_version, not start, output or php.
+     *   - laravel-go: Laravel for Go, built with go build on deploy and switched
+     *     blue/green (experimental; cipi/api ≥ 1.54.0, Cipi ≥ 5.25.0). It takes
+     *     what laravel-rust takes; ssr gives each app an SSR server on a port of
+     *     its own; go_main is the main package when it is not the repository's
+     *     root (./cmd/server).
      * A site uploaded over SFTP, with no repository, is a custom app (custom: true).
      * The panel checks the combination and answers 422 (ValidationException), or
      * 503 (ServerException) when the server's Cipi is older than 5.23.0. list()
-     * and get() report framework: wordpress, symfony, laravel-rust or null.
+     * and get() report framework: wordpress, symfony, laravel-rust, laravel-go or null.
      *
      * env is the environment label, production by default: staging, preview-42, and
      * so on. Lowercase letters, digits, - and _, 1 to 32 characters, starting with a
@@ -119,9 +124,10 @@ final class Apps extends Resource
      *
      * Accepts php, branch, repository, domain, env (the environment label, see
      * create()), and for Node apps node, node_version, build, start, output, and
-     * health_path. A Laravel Rust app also takes queue, scheduler and ssr
+     * health_path. A Laravel Rust or Laravel Go app also takes queue, scheduler and ssr
      * (booleans: its queue worker, its scheduler and Inertia server-side
-     * rendering, cipi/api ≥ 1.52.0), and refuses node, start and output. The panel answers 422 when nothing would change.
+     * rendering, cipi/api ≥ 1.52.0), and refuses node, start and output; a
+     * Laravel Go app takes go_main too (its main package, cipi/api ≥ 1.54.0). The panel answers 422 when nothing would change.
      *
      * When the edit changes repository or branch, Cipi CLI ≥ 5.6.0 re-checks the
      * deploy key and the app-edit result carries repository_access (see Jobs::get()).
