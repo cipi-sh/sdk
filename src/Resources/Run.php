@@ -18,7 +18,7 @@ final class Run extends Resource
 
     /**
      * The whitelist with what is worth running in this app, by its type
-     * (API 1.53+): `data.type` — laravel, wordpress, symfony, laravel-rust,
+     * (API 1.53+): `data.type` — laravel, wordpress, symfony, laravel-rust, laravel-go,
      * node or custom — and `data.suggested`: WP-CLI for a WordPress app
      * (`wp plugin list`…), the console for a Symfony one
      * (`php bin/console cache:clear`…), npm for a Node app. A suggestion is
