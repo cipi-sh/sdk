@@ -82,6 +82,21 @@ final class Apps extends Resource
      * the server's default; its credentials are data.result.database. A
      * Laravel app is created with its own database and refuses the key (422).
      *
+     * shared_dirs (cipi/api ≥ 1.55.0, Cipi CLI ≥ 5.26.0) are directories the app
+     * writes to while it runs — public/uploads, var/data — kept in shared/ and
+     * linked into every release, beyond what the type shares (storage/ for
+     * Laravel, Laravel Rust and Laravel Go; var/log and var/sessions for
+     * Symfony; the uploads for WordPress): a list, or a string with commas, at
+     * most 10, inside the repository. Not for a custom app (422).
+     *
+     * switch (same versions) is how a deploy of an app with a server of its own
+     * — node "ssr", laravel-rust, laravel-go — moves to the new release:
+     * "bluegreen" (the default: the new release starts beside the one serving)
+     * or "recreate" (the serving release stops first, for an app that cannot
+     * run twice — an SQLite file, a lock, a fixed port; 502 for the seconds in
+     * between). list() and get() report shared_dirs (a list) and switch (null
+     * for an app without a server of its own).
+     *
      * The completed app-create job carries data.result: app, domain, php, home,
      * ssh, database, deploy_key, webhook, webhook_token, and on Cipi CLI ≥ 5.6.0
      * build and repository_access (see Jobs::get()). Either key may be absent.
@@ -111,6 +126,10 @@ final class Apps extends Resource
      *     start?: string|null,
      *     output?: string|null,
      *     health_path?: string|null,
+     *     go_main?: string|null,
+     *     public?: bool|null,
+     *     shared_dirs?: list<string>|string|null,
+     *     switch?: string|null,
      * }|array<string, mixed>  $attributes
      * @return array<string, mixed>
      */
@@ -128,6 +147,11 @@ final class Apps extends Resource
      * (booleans: its queue worker, its scheduler and Inertia server-side
      * rendering, cipi/api ≥ 1.52.0), and refuses node, start and output; a
      * Laravel Go app takes go_main too (its main package, cipi/api ≥ 1.54.0). The panel answers 422 when nothing would change.
+     *
+     * shared_dirs and switch as in create() (cipi/api ≥ 1.55.0, Cipi CLI ≥ 5.26.0).
+     * shared_dirs is the whole list: [] (or "none") for only what the type shares; a
+     * directory taken off keeps its files in shared/. Both take effect on the next
+     * deploy.
      *
      * When the edit changes repository or branch, Cipi CLI ≥ 5.6.0 re-checks the
      * deploy key and the app-edit result carries repository_access (see Jobs::get()).
@@ -147,6 +171,10 @@ final class Apps extends Resource
      *     queue?: bool|null,
      *     scheduler?: bool|null,
      *     ssr?: bool|null,
+     *     go_main?: string|null,
+     *     public?: bool|null,
+     *     shared_dirs?: list<string>|string|null,
+     *     switch?: string|null,
      * }|array<string, mixed>  $attributes
      * @return array<string, mixed>
      */
@@ -185,6 +213,58 @@ final class Apps extends Resource
     public function fixPermissions(string $name): array
     {
         return $this->client->post($this->appPath($name).'/fix-permissions');
+    }
+
+    /**
+     * Queue a copy of the app as an app of its own on another domain (cipi app
+     * clone): a staging copy, a demo. Poll the returned job_id.
+     *
+     * Required: domain. Optional: name (the clone's user; from the domain when
+     * omitted), branch (Laravel apps: the branch the clone deploys), env (the
+     * clone's environment label), with_db (false: the databases are made empty).
+     *
+     * A Laravel app gets the .env without its secrets, Octane, Reverb, search,
+     * the shared directories and a copy of its database. A custom app (cipi/api
+     * ≥ 1.55.0, Cipi CLI ≥ 5.26.0) gets its files and, for each linked database,
+     * one of its own whose user signs in with the source's password; the copied
+     * files that name the database are pointed at the clone's. The app-clone
+     * result carries what app-create's does, cloned_from, databases ({name,
+     * user, password_of} or {name, user, password}) and warnings. Node, Laravel
+     * Rust, Laravel Go, WordPress and Symfony apps are copied as a preview of a
+     * branch (previews()->create()): 422 here. A taken domain or name: 409.
+     *
+     * @param  array{
+     *     domain: string,
+     *     name?: string|null,
+     *     branch?: string|null,
+     *     env?: string|null,
+     *     with_db?: bool|null,
+     * }|array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    public function clone(string $name, array $attributes): array
+    {
+        return $this->client->post($this->appPath($name).'/clone', $attributes);
+    }
+
+    /**
+     * How the app is doing inside, beyond its HTTP check (cipi app status --json):
+     * {"data": {app, kind, env, checked_at, scheduler: {enabled, state, last_run,
+     * last_exit, age_seconds}, processes: [{name, role, state}], databases:
+     * [{name, engine, bytes, tables}], valkey: {target, port, used_memory,
+     * maxmemory, keys, reachable}|null, checks: [{level, check, message}],
+     * summary: {crit, warn}}}.
+     *
+     * scheduler.state is ok, late, failing, waiting, off or n/a; checks.level is
+     * crit, warn or info. Synchronous and read-only, measured on request.
+     * Ability apps-view or health-view. Requires cipi/api ≥ 1.55.0 and Cipi CLI ≥
+     * 5.26.0 (503 on an older core).
+     *
+     * @return array<string, mixed>
+     */
+    public function status(string $name): array
+    {
+        return $this->client->get($this->appPath($name).'/status');
     }
 
     /**

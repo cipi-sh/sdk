@@ -87,6 +87,10 @@ final class Deploys extends Resource
      * {"data": {app, count, runs: [{result, kind, release, duration, exit,
      * trigger, branch, from_release, started_at, finished_at}]}}.
      *
+     * A run that went live also carries commit (the commit of its release) and
+     * subject (that commit's title) on cipi/api ≥ 1.55.0 and Cipi CLI ≥ 5.26.0;
+     * read them as $run['commit'] ?? null.
+     *
      * $limit is 1 to 500; the panel returns 30 runs when it is omitted.
      *
      * Ability apps-view or deploy-manage. Requires cipi/api ≥ 1.39.0 and Cipi

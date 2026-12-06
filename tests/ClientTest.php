@@ -786,6 +786,47 @@ final class ClientTest extends TestCase
     /**
      * @param  (callable(float): void)|null  $sleeper
      */
+    public function test_an_app_is_cloned_as_a_job_and_its_status_is_read(): void
+    {
+        $transport = new FakeTransport;
+        $transport->queue[] = ['status' => 202, 'body' => '{"job_id":"9b1c","status":"pending"}', 'headers' => []];
+        $transport->queue[] = [
+            'status' => 200,
+            'body' => '{"data":{"app":"shop","kind":"laravel","scheduler":{"enabled":true,"state":"late","last_run":"2026-12-06T10:00:00Z","last_exit":0,"age_seconds":900},"processes":[{"name":"shop-horizon","role":"horizon","state":"FATAL"}],"databases":[{"name":"shop","engine":"mariadb","bytes":1048576,"tables":12}],"valkey":null,"checks":[{"level":"crit","check":"horizon","message":"Horizon is on and not running"}],"summary":{"crit":1,"warn":1}}}',
+            'headers' => [],
+        ];
+        $cipi = $this->client($transport);
+
+        $job = $cipi->apps()->clone('blog', ['domain' => 'demo.blog.test', 'env' => 'staging', 'with_db' => false]);
+        $status = $cipi->apps()->status('shop')['data'];
+
+        $this->assertSame('9b1c', $job['job_id']);
+        $this->assertSame('POST', $transport->calls[0]['method']);
+        $this->assertSame('https://panel.test/api/apps/blog/clone', $transport->calls[0]['url']);
+        $this->assertSame(['domain' => 'demo.blog.test', 'env' => 'staging', 'with_db' => false], json_decode((string) $transport->calls[0]['body'], true));
+        $this->assertSame('GET', $transport->calls[1]['method']);
+        $this->assertSame('https://panel.test/api/apps/shop/status', $transport->calls[1]['url']);
+        $this->assertSame('late', $status['scheduler']['state']);
+        $this->assertSame('horizon', $status['checks'][0]['check']);
+    }
+
+    public function test_shared_directories_and_the_switch_go_with_create_and_update(): void
+    {
+        $transport = new FakeTransport;
+        $transport->queue[] = ['status' => 202, 'body' => '{"job_id":"a1","status":"pending"}', 'headers' => []];
+        $transport->queue[] = ['status' => 202, 'body' => '{"job_id":"a2","status":"pending"}', 'headers' => []];
+        $cipi = $this->client($transport);
+
+        $cipi->apps()->create(['user' => 'fast', 'domain' => 'fast.test', 'repository' => 'git@github.com:acme/fast.git',
+            'framework' => 'laravel-rust', 'shared_dirs' => ['public/uploads'], 'switch' => 'recreate']);
+        $cipi->apps()->update('shop', ['shared_dirs' => []]);
+
+        $this->assertSame(['public/uploads'], json_decode((string) $transport->calls[0]['body'], true)['shared_dirs']);
+        $this->assertSame('recreate', json_decode((string) $transport->calls[0]['body'], true)['switch']);
+        $this->assertSame('PUT', $transport->calls[1]['method']);
+        $this->assertSame(['shared_dirs' => []], json_decode((string) $transport->calls[1]['body'], true));
+    }
+
     private function client(FakeTransport $transport, ?callable $sleeper = null): Cipi
     {
         return Cipi::connect('https://panel.test', 'secret-token', [

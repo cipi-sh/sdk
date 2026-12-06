@@ -8,7 +8,7 @@ use Cipi\Sdk\Exception\ConfigurationException;
 
 final class Options
 {
-    public const VERSION = '1.14.0';
+    public const VERSION = '1.15.0';
 
     /**
      * @param  (callable(float): void)|null  $sleeper
