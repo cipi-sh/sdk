@@ -92,7 +92,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 
 | Client | Panel |
 | --- | --- |
-| `apps()` | list, get, create, update, delete, suspend, unsuspend, fix permissions, recreate webhook |
+| `apps()` | list, get, create, update, delete, suspend, unsuspend, fix permissions, recreate webhook; clone (a custom app too) and status — scheduler, processes, database and Valkey sizes, checks on the `.env` (API 1.55+, Cipi 5.26+) |
 | `limits()` | FPM, memory, workers, and the soft disk limit |
 | `basicAuth()` | HTTP Basic Auth status, enable, disable |
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
@@ -501,6 +501,26 @@ $job['data']['result'];   // ['package' => 'ffmpeg', 'removed' => true, 'apt' =>
 ```
 
 The catalog is closed and lives on the server: `image-optimizers`, `avif`, `ffmpeg`, `imagemagick`, `poppler-utils`, `browsershot` (the libraries and fonts the Chrome Puppeteer downloads needs — Chrome itself comes with `npm install puppeteer` in the app), `fonts-cjk`, `pdftk`, `libreoffice` (headless), `pandoc`, `tesseract`, and the security scanners [Hackly](https://github.com/andreapollastri/hackly) runs — `sec-recon`, `sec-gitleaks` from Ubuntu, and `sec-nuclei`, `sec-zap`, `sec-nikto`, `sec-wpscan`, `sec-trivy`, `sec-semgrep`, `sec-checkov`, upstream releases Cipi pins by version and SHA-256 (a download that does not match fails the job). Any other id answers 404, an installed one 409. `install()` also completes a partial install and updates an `outdated` upstream one. `remove()` takes only what no other package still needs: when nothing can go — the libraries of a library entry still used by other software — the job result says `removed: false, still_needed: true`. Install and remove need Cipi 5.14.0+ (503 before), cipi/api 1.44+ and the `packages-manage` ability.
+
+### Shared directories, the deploy switch, clones and the status of an app
+
+```php
+// Kept between releases beyond what the type shares (storage/ for Laravel, var/log and var/sessions for Symfony…).
+$cipi->apps()->update('shop', ['shared_dirs' => ['public/uploads']]);    // [] for only what the type shares
+// Node SSR, Laravel Rust, Laravel Go: the serving release stops before the new one starts.
+$cipi->apps()->update('fast', ['switch' => 'recreate']);                // or 'bluegreen', the default
+
+// A staging copy. A custom app is copied with its files and databases.
+$job = $cipi->apps()->clone('blog', ['domain' => 'demo.blog.example.com', 'env' => 'staging']);
+$result = $cipi->wait($job)['data']['result'];
+$result['databases'];   // [{name, user, password_of}] — the clone's user signs in with the source's password
+
+$status = $cipi->apps()->status('shop')['data'];
+$status['scheduler']['state'];   // ok, late, failing, waiting, off or n/a
+$status['checks'];               // [{level: crit|warn|info, check, message}]
+```
+
+`shared_dirs` takes directories inside the repository (at most 10; not the code itself, `vendor` or `node_modules`) for every type deployed in releases; a custom app is a `ValidationException`. It applies at the next deploy, and a directory taken off the list keeps its files in `shared/`. `switch` is for an app with a server of its own; `recreate` is for one that cannot run twice — an SQLite file, a lock, a fixed port — and the site answers 502 for the seconds in between. `list()` and `get()` say both. `clone()` takes `domain`, `name`, `branch` (Laravel apps), `env` and `with_db`; Node, Laravel Rust, Laravel Go, WordPress and Symfony apps are copied as a preview (`previews()->create()`). `status()` needs `apps-view` or `health-view`. All of it needs cipi/api 1.55.0+ and Cipi CLI 5.26.0+ (cloning a Laravel app works on older ones); deploy `history()` and `last()` then also carry each live release's `commit` and its `subject`.
 
 ### Deploy status and history
 
