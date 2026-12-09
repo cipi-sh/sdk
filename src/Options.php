@@ -22,6 +22,7 @@ final class Options
         public readonly int $maxResponseBytes = 16777216,
         public readonly mixed $sleeper = null,
         public readonly ?Transport $transport = null,
+        public readonly ?string $actor = null,
     ) {
         if ($this->timeout < 1 || $this->timeout > 300) {
             throw new ConfigurationException('Timeout must be between 1 and 300 seconds.');
@@ -37,6 +38,9 @@ final class Options
         }
         if (preg_match('/[\r\n\x00]/', $this->userAgent) === 1 || trim($this->userAgent) === '') {
             throw new ConfigurationException('user_agent is empty or contains control characters.');
+        }
+        if ($this->actor !== null && (preg_match('/[\x00-\x1F\x7F]/', $this->actor) === 1 || trim($this->actor) === '' || mb_strlen($this->actor) > 190)) {
+            throw new ConfigurationException('actor must be one line of at most 190 characters.');
         }
         if ($this->sleeper !== null && ! is_callable($this->sleeper)) {
             throw new ConfigurationException('sleeper must be a callable.');
@@ -59,6 +63,7 @@ final class Options
             transport: isset($options['transport']) && $options['transport'] instanceof Transport
                 ? $options['transport']
                 : null,
+            actor: isset($options['actor']) && $options['actor'] !== '' ? (string) $options['actor'] : null,
         );
     }
 

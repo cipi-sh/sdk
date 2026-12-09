@@ -34,6 +34,28 @@ final class ClientTest extends TestCase
         $this->assertFalse($call['allow_http']);
     }
 
+    public function test_it_sends_the_actor_for_the_audit_trail_only_when_set(): void
+    {
+        $transport = new FakeTransport;
+        Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => $transport, 'actor' => 'andrea@example.com'])->apps()->list();
+        Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => $transport])->apps()->list();
+
+        $this->assertContains('X-Cipi-Actor: andrea@example.com', $transport->calls[0]['headers']);
+        $this->assertSame([], array_values(array_filter($transport->calls[1]['headers'], static fn (string $h): bool => str_starts_with($h, 'X-Cipi-Actor'))));
+    }
+
+    public function test_it_rejects_an_actor_that_could_break_the_header(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => new FakeTransport, 'actor' => "andrea\r\nX-Evil: 1"]);
+    }
+
+    public function test_sbom_refuses_a_format_the_panel_does_not_know(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => new FakeTransport])->sbom()->get('shop', 'xml');
+    }
+
     public function test_it_accepts_a_base_url_that_already_includes_api(): void
     {
         $transport = new FakeTransport;
@@ -568,6 +590,12 @@ final class ClientTest extends TestCase
             'limits update' => [fn (Cipi $c) => $c->limits()->update('shop', ['fpm_max_children' => 10, 'disk_limit_gb' => null]), 'PUT', $base.'/apps/shop/limits', '{"fpm_max_children":10,"disk_limit_gb":null}'],
             'disable functions list' => [fn (Cipi $c) => $c->disableFunctions()->list('shop'), 'GET', $base.'/apps/shop/disable-functions', null],
             'disable functions add' => [fn (Cipi $c) => $c->disableFunctions()->add('shop', ['exec', 'shell_exec']), 'POST', $base.'/apps/shop/disable-functions', '{"functions":["exec","shell_exec"]}'],
+            'sbom cyclonedx' => [fn (Cipi $c) => $c->sbom()->cyclonedx('shop'), 'GET', $base.'/apps/shop/sbom?format=cyclonedx', null],
+            'sbom spdx, dev, a release' => [fn (Cipi $c) => $c->sbom()->spdx('shop', true, '20261209101500'), 'GET', $base.'/apps/shop/sbom?format=spdx&dev=1&release=20261209101500', null],
+            'sbom summary' => [fn (Cipi $c) => $c->sbom()->summary('blog'), 'GET', $base.'/apps/blog/sbom?format=summary', null],
+            'audit log' => [fn (Cipi $c) => $c->auditLog()->list(['days' => 30, 'app' => 'shop', 'status' => '4xx']), 'GET', $base.'/audit-log?days=30&app=shop&status=4xx', null],
+            'audit log default' => [fn (Cipi $c) => $c->auditLog()->list(), 'GET', $base.'/audit-log', null],
+            'audit log verify' => [fn (Cipi $c) => $c->auditLog()->verify(), 'GET', $base.'/audit-log/verify', null],
             'yml status' => [fn (Cipi $c) => $c->yml()->status('shop'), 'GET', $base.'/apps/shop/yml', null],
             'yml apply' => [fn (Cipi $c) => $c->yml()->apply('shop'), 'POST', $base.'/apps/shop/yml/apply', null],
             'yml auto enable' => [fn (Cipi $c) => $c->yml()->enableAuto('shop'), 'POST', $base.'/apps/shop/yml/auto/enable', null],

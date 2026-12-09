@@ -22,4 +22,11 @@ return [
     'allow_http' => env('CIPI_ALLOW_HTTP', false),
 
     'max_retries' => env('CIPI_MAX_RETRIES', 2),
+
+    /*
+    | Who is acting behind the token, sent as X-Cipi-Actor: the panel's audit
+    | trail records it next to the token (API 1.57+) — claimed, not verified.
+    | A script's name, a deploy bot, a person's e-mail. Null: not sent.
+    */
+    'actor' => env('CIPI_ACTOR'),
 ];
