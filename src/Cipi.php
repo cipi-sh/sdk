@@ -19,6 +19,7 @@ use Cipi\Sdk\Resources\Go;
 use Cipi\Sdk\Resources\Health;
 use Cipi\Sdk\Resources\IpWhitelist;
 use Cipi\Sdk\Resources\Jobs;
+use Cipi\Sdk\Resources\DisableFunctions;
 use Cipi\Sdk\Resources\Limits;
 use Cipi\Sdk\Resources\Logs;
 use Cipi\Sdk\Resources\Metrics;
@@ -79,6 +80,12 @@ final class Cipi
     public function limits(): Limits
     {
         return new Limits($this->client);
+    }
+
+    /** PHP functions disabled for one app, in its PHP-FPM pool (API 1.56+, Cipi 5.28.1+). */
+    public function disableFunctions(): DisableFunctions
+    {
+        return new DisableFunctions($this->client);
     }
 
     public function basicAuth(): BasicAuth

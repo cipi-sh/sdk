@@ -94,6 +94,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | --- | --- |
 | `apps()` | list, get, create, update, delete, suspend, unsuspend, fix permissions, recreate webhook; clone (a custom app too) and status — scheduler, processes, database and Valkey sizes, checks on the `.env` (API 1.55+, Cipi 5.26+) |
 | `limits()` | FPM, memory, workers, and the soft disk limit |
+| `disableFunctions()` | PHP functions disabled for one app, in its PHP-FPM pool: list, add (API 1.56+, Cipi 5.28.1+); taking one off is the server's shell |
 | `basicAuth()` | HTTP Basic Auth status, enable, disable |
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
 | `authJson()` | shared Composer `auth.json` (not Basic Auth) |
@@ -225,6 +226,8 @@ $cipi->apps()->update('shop', ['env' => 'preview']);
 
 $env = $cipi->apps()->get('shop')['data']['env'] ?? 'production';
 ```
+
+`disableFunctions()->add('shop', ['exec', 'shell_exec'])` is an async job too: it restarts the PHP-FPM of the app's PHP version. Nothing in the SDK takes a function off the list — that is `sudo cipi ini disable remove <function> --app=<app>` on the server.
 
 `limits()->update()` is an async job. Pass `disk_limit_gb: null` to clear the soft limit. DNS-01 and the disk limit need Cipi CLI 5.5.0+. `disk()` needs CLI 5.5.2 (older hosts return 503). `ssl()->setDnsAccount()` is synchronous, so the Cloudflare token is not queued, and the panel never returns it.
 

@@ -566,6 +566,8 @@ final class ClientTest extends TestCase
             'logs app' => [fn (Cipi $c) => $c->logs()->get('blog', 'app'), 'GET', $base.'/apps/blog/logs?type=app', null],
             'limits get' => [fn (Cipi $c) => $c->limits()->get('shop'), 'GET', $base.'/apps/shop/limits', null],
             'limits update' => [fn (Cipi $c) => $c->limits()->update('shop', ['fpm_max_children' => 10, 'disk_limit_gb' => null]), 'PUT', $base.'/apps/shop/limits', '{"fpm_max_children":10,"disk_limit_gb":null}'],
+            'disable functions list' => [fn (Cipi $c) => $c->disableFunctions()->list('shop'), 'GET', $base.'/apps/shop/disable-functions', null],
+            'disable functions add' => [fn (Cipi $c) => $c->disableFunctions()->add('shop', ['exec', 'shell_exec']), 'POST', $base.'/apps/shop/disable-functions', '{"functions":["exec","shell_exec"]}'],
             'yml status' => [fn (Cipi $c) => $c->yml()->status('shop'), 'GET', $base.'/apps/shop/yml', null],
             'yml apply' => [fn (Cipi $c) => $c->yml()->apply('shop'), 'POST', $base.'/apps/shop/yml/apply', null],
             'yml auto enable' => [fn (Cipi $c) => $c->yml()->enableAuto('shop'), 'POST', $base.'/apps/shop/yml/auto/enable', null],
