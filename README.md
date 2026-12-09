@@ -95,6 +95,8 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `apps()` | list, get, create, update, delete, suspend, unsuspend, fix permissions, recreate webhook; clone (a custom app too) and status — scheduler, processes, database and Valkey sizes, checks on the `.env` (API 1.55+, Cipi 5.26+) |
 | `limits()` | FPM, memory, workers, and the soft disk limit |
 | `disableFunctions()` | PHP functions disabled for one app, in its PHP-FPM pool: list, add (API 1.56+, Cipi 5.28.1+); taking one off is the server's shell |
+| `sbom()` | What an app's release is made of — Composer, Cargo, Go, npm, WordPress: `cyclonedx()` (CycloneDX 1.6), `spdx()` (SPDX 2.3), `summary()`; a past release, dev dependencies (API 1.57+, Cipi 5.29.0+) |
+| `auditLog()` | The panel API's audit trail — what was changed, read or refused, by which token, from where — and `verify()` of its hash chain (API 1.57+, ability `audit-view`) |
 | `basicAuth()` | HTTP Basic Auth status, enable, disable |
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
 | `authJson()` | shared Composer `auth.json` (not Basic Auth) |
@@ -225,6 +227,26 @@ $cipi->apps()->create([
 $cipi->apps()->update('shop', ['env' => 'preview']);
 
 $env = $cipi->apps()->get('shop')['data']['env'] ?? 'production';
+```
+
+### SBOM and audit trail
+
+```php
+// CycloneDX 1.6 of the live release — what Dependency-Track, OSV-Scanner and Grype read
+file_put_contents('shop.cdx.json', json_encode($cipi->sbom()->cyclonedx('shop'), JSON_PRETTY_PRINT));
+
+// A release still kept on the server, SPDX 2.3, development dependencies included
+$spdx = $cipi->sbom()->spdx('shop', dev: true, release: '20261209101500');
+
+// Who changed what in the last 30 days, and whether the trail is intact
+$records = $cipi->auditLog()->list(['days' => 30, 'app' => 'shop'])['data'];
+$chain = $cipi->auditLog()->verify()['data']['chain']; // ok | broken | empty
+```
+
+The trail records the token; pass `actor` (or `CIPI_ACTOR` in Laravel) to say who, behind it, is acting — a script's name, a deploy bot, a person. It is sent as `X-Cipi-Actor` and recorded as claimed:
+
+```php
+$cipi = Cipi::connect($url, $token, ['actor' => 'release-bot']);
 ```
 
 `disableFunctions()->add('shop', ['exec', 'shell_exec'])` is an async job too: it restarts the PHP-FPM of the app's PHP version. Nothing in the SDK takes a function off the list — that is `sudo cipi ini disable remove <function> --app=<app>` on the server.

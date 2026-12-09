@@ -7,6 +7,7 @@ namespace Cipi\Sdk;
 use Cipi\Sdk\Resources\Aliases;
 use Cipi\Sdk\Resources\Apps;
 use Cipi\Sdk\Resources\Artisan;
+use Cipi\Sdk\Resources\AuditLog;
 use Cipi\Sdk\Resources\AuthJson;
 use Cipi\Sdk\Resources\Backups;
 use Cipi\Sdk\Resources\BasicAuth;
@@ -37,6 +38,7 @@ use Cipi\Sdk\Resources\Protocols;
 use Cipi\Sdk\Resources\Proxies;
 use Cipi\Sdk\Resources\Redirects;
 use Cipi\Sdk\Resources\Run;
+use Cipi\Sdk\Resources\Sbom;
 use Cipi\Sdk\Resources\Rust;
 use Cipi\Sdk\Resources\Search;
 use Cipi\Sdk\Resources\Server;
@@ -86,6 +88,18 @@ final class Cipi
     public function disableFunctions(): DisableFunctions
     {
         return new DisableFunctions($this->client);
+    }
+
+    /** What an app's release is made of: CycloneDX, SPDX or a summary (API 1.57+, Cipi 5.29.0+). */
+    public function sbom(): Sbom
+    {
+        return new Sbom($this->client);
+    }
+
+    /** The audit trail of the panel API, and its hash chain (API 1.57+, ability audit-view). */
+    public function auditLog(): AuditLog
+    {
+        return new AuditLog($this->client);
     }
 
     public function basicAuth(): BasicAuth

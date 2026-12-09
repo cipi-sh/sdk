@@ -105,6 +105,11 @@ final class Client
             'Authorization: Bearer '.$this->token,
             'User-Agent: '.$this->options->userAgent,
         ];
+        // Who, behind this token, is acting: the panel's audit trail records it
+        // as claimed (API 1.57+). Options refuses a control character in it.
+        if ($this->options->actor !== null) {
+            $headers[] = 'X-Cipi-Actor: '.$this->options->actor;
+        }
         if ($body !== null && $contentType !== null) {
             $headers[] = 'Content-Type: '.$contentType;
         }
