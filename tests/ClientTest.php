@@ -44,6 +44,22 @@ final class ClientTest extends TestCase
         $this->assertSame([], array_values(array_filter($transport->calls[1]['headers'], static fn (string $h): bool => str_starts_with($h, 'X-Cipi-Actor'))));
     }
 
+    public function test_it_sends_where_the_actor_is_only_when_set(): void
+    {
+        $transport = new FakeTransport;
+        Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => $transport, 'actor' => 'andrea@example.com', 'actor_ip' => '203.0.113.9'])->apps()->list();
+        Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => $transport, 'actor' => 'andrea@example.com'])->apps()->list();
+
+        $this->assertContains('X-Cipi-Actor-Ip: 203.0.113.9', $transport->calls[0]['headers']);
+        $this->assertSame([], array_values(array_filter($transport->calls[1]['headers'], static fn (string $h): bool => str_starts_with($h, 'X-Cipi-Actor-Ip'))));
+    }
+
+    public function test_it_rejects_an_actor_ip_that_is_not_one_address(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => new FakeTransport, 'actor_ip' => "203.0.113.9\r\nX-Evil: 1"]);
+    }
+
     public function test_it_rejects_an_actor_that_could_break_the_header(): void
     {
         $this->expectException(ConfigurationException::class);
@@ -596,6 +612,8 @@ final class ClientTest extends TestCase
             'audit log' => [fn (Cipi $c) => $c->auditLog()->list(['days' => 30, 'app' => 'shop', 'status' => '4xx']), 'GET', $base.'/audit-log?days=30&app=shop&status=4xx', null],
             'audit log default' => [fn (Cipi $c) => $c->auditLog()->list(), 'GET', $base.'/audit-log', null],
             'audit log verify' => [fn (Cipi $c) => $c->auditLog()->verify(), 'GET', $base.'/audit-log/verify', null],
+            'audit log of the server' => [fn (Cipi $c) => $c->auditLog()->server(['days' => 7]), 'GET', $base.'/audit-log?source=server&days=7', null],
+            'audit log without who opened it' => [fn (Cipi $c) => $c->auditLog()->list(['source' => 'all', 'include_audit_reads' => false, 'event' => 'cli.action']), 'GET', $base.'/audit-log?source=all&include_audit_reads=0&event=cli.action', null],
             'yml status' => [fn (Cipi $c) => $c->yml()->status('shop'), 'GET', $base.'/apps/shop/yml', null],
             'yml apply' => [fn (Cipi $c) => $c->yml()->apply('shop'), 'POST', $base.'/apps/shop/yml/apply', null],
             'yml auto enable' => [fn (Cipi $c) => $c->yml()->enableAuto('shop'), 'POST', $base.'/apps/shop/yml/auto/enable', null],

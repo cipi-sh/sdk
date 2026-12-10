@@ -23,6 +23,7 @@ final class Options
         public readonly mixed $sleeper = null,
         public readonly ?Transport $transport = null,
         public readonly ?string $actor = null,
+        public readonly ?string $actorIp = null,
     ) {
         if ($this->timeout < 1 || $this->timeout > 300) {
             throw new ConfigurationException('Timeout must be between 1 and 300 seconds.');
@@ -41,6 +42,9 @@ final class Options
         }
         if ($this->actor !== null && (preg_match('/[\x00-\x1F\x7F]/', $this->actor) === 1 || trim($this->actor) === '' || mb_strlen($this->actor) > 190)) {
             throw new ConfigurationException('actor must be one line of at most 190 characters.');
+        }
+        if ($this->actorIp !== null && filter_var($this->actorIp, FILTER_VALIDATE_IP) === false) {
+            throw new ConfigurationException('actor_ip must be one IP address.');
         }
         if ($this->sleeper !== null && ! is_callable($this->sleeper)) {
             throw new ConfigurationException('sleeper must be a callable.');
@@ -64,6 +68,7 @@ final class Options
                 ? $options['transport']
                 : null,
             actor: isset($options['actor']) && $options['actor'] !== '' ? (string) $options['actor'] : null,
+            actorIp: isset($options['actor_ip']) && $options['actor_ip'] !== '' ? (string) $options['actor_ip'] : null,
         );
     }
 
