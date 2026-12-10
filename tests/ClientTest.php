@@ -66,6 +66,16 @@ final class ClientTest extends TestCase
         Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => new FakeTransport, 'actor' => "andrea\r\nX-Evil: 1"]);
     }
 
+    public function test_aws_has_nothing_that_deletes(): void
+    {
+        $methods = array_map(static fn (\ReflectionMethod $m): string => strtolower($m->name), (new \ReflectionClass(\Cipi\Sdk\Resources\Aws::class))->getMethods(\ReflectionMethod::IS_PUBLIC));
+        foreach (['destroy', 'delete', 'remove', 'uninstall'] as $verb) {
+            foreach ($methods as $name) {
+                $this->assertStringNotContainsString($verb, $name, "aws()->{$name}: deleting an identity, a bucket or AWS is the server's shell only");
+            }
+        }
+    }
+
     public function test_sbom_refuses_a_format_the_panel_does_not_know(): void
     {
         $this->expectException(ConfigurationException::class);
@@ -614,6 +624,20 @@ final class ClientTest extends TestCase
             'audit log verify' => [fn (Cipi $c) => $c->auditLog()->verify(), 'GET', $base.'/audit-log/verify', null],
             'audit log of the server' => [fn (Cipi $c) => $c->auditLog()->server(['days' => 7]), 'GET', $base.'/audit-log?source=server&days=7', null],
             'audit log without who opened it' => [fn (Cipi $c) => $c->auditLog()->list(['source' => 'all', 'include_audit_reads' => false, 'event' => 'cli.action']), 'GET', $base.'/audit-log?source=all&include_audit_reads=0&event=cli.action', null],
+            'aws server' => [fn (Cipi $c) => $c->aws()->server(), 'GET', $base.'/aws', null],
+            'aws policy' => [fn (Cipi $c) => $c->aws()->policy(), 'GET', $base.'/aws/policy', null],
+            'aws install' => [fn (Cipi $c) => $c->aws()->install(), 'POST', $base.'/aws/install', null],
+            'aws of an app' => [fn (Cipi $c) => $c->aws()->get('shop'), 'GET', $base.'/apps/shop/aws', null],
+            'aws doctor' => [fn (Cipi $c) => $c->aws()->doctor('shop'), 'GET', $base.'/apps/shop/aws/doctor', null],
+            'aws mail on' => [fn (Cipi $c) => $c->aws()->enableMail('shop', 'example.com'), 'POST', $base.'/apps/shop/aws/mail', '{"domain":"example.com"}'],
+            'aws mail on, forced' => [fn (Cipi $c) => $c->aws()->enableMail('shop', 'example.com', force: true), 'POST', $base.'/apps/shop/aws/mail', '{"domain":"example.com","force":true}'],
+            'aws mail off' => [fn (Cipi $c) => $c->aws()->disableMail('shop'), 'DELETE', $base.'/apps/shop/aws/mail', null],
+            'aws storage on, private' => [fn (Cipi $c) => $c->aws()->enableStorage('shop'), 'POST', $base.'/apps/shop/aws/storage', '{"public":[]}'],
+            'aws storage on, public prefixes' => [fn (Cipi $c) => $c->aws()->enableStorage('shop', ['avatars/', 'media/'], true), 'POST', $base.'/apps/shop/aws/storage', '{"public":["avatars/","media/"],"force":true}'],
+            'aws storage off' => [fn (Cipi $c) => $c->aws()->disableStorage('shop'), 'DELETE', $base.'/apps/shop/aws/storage', null],
+            'aws storage sync' => [fn (Cipi $c) => $c->aws()->sync('shop', 'storage/app/public', 'media/'), 'POST', $base.'/apps/shop/aws/storage/sync', '{"from":"storage/app/public","to":"media/"}'],
+            'aws storage sync, WordPress default' => [fn (Cipi $c) => $c->aws()->sync('blog'), 'POST', $base.'/apps/blog/aws/storage/sync', null],
+            'aws key rotate' => [fn (Cipi $c) => $c->aws()->rotateKey('shop'), 'POST', $base.'/apps/shop/aws/keys/rotate', null],
             'yml status' => [fn (Cipi $c) => $c->yml()->status('shop'), 'GET', $base.'/apps/shop/yml', null],
             'yml apply' => [fn (Cipi $c) => $c->yml()->apply('shop'), 'POST', $base.'/apps/shop/yml/apply', null],
             'yml auto enable' => [fn (Cipi $c) => $c->yml()->enableAuto('shop'), 'POST', $base.'/apps/shop/yml/auto/enable', null],
