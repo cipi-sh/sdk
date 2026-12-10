@@ -98,6 +98,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `sbom()` | What an app's release is made of — Composer, Cargo, Go, npm, WordPress: `cyclonedx()` (CycloneDX 1.6), `spdx()` (SPDX 2.3), `summary()`; a past release, dev dependencies (API 1.57+, Cipi 5.29.0+) |
 | `auditLog()` | Who changed what: the panel API's audit trail — what was changed, read or refused, by which token, from where — and, API 1.58+ with Cipi 5.30.0+, the server's ledger of changes made over SSH, by cron and timers (`server()`); `verify()` of the hash chains (ability `audit-view`) |
 | `aws()` | SES mail and S3 storage for an app on EC2: the server's state and the IAM policies to create, `install()`; an app's identity (DKIM records, sandbox), bucket and `doctor()`; mail and storage on and off, `sync()` of existing files, `rotateKey()` (API 1.58+, Cipi 5.30.0+); deleting is the server's shell |
+| `serverless()` | A Laravel app on AWS Lambda with Bref: the server's set-up (`setup()`, NAT through the server or a gateway); an app's state, `doctor()`, `logs()`, `eject()`; `enableOffload()` (some routes), `enablePrimary()` (the whole app behind CloudFront), `disable()`, `deploy()`, `syncEnv()`, `cutover()`, `failback()` (API 1.59+, Cipi 5.31.0+); artisan on Lambda and uninstall are the server's shell |
 | `basicAuth()` | HTTP Basic Auth status, enable, disable |
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
 | `authJson()` | shared Composer `auth.json` (not Basic Auth) |
@@ -261,7 +262,7 @@ $cipi = Cipi::connect($url, $token, ['actor' => $user->email, 'actor_ip' => $req
 
 ### AWS: SES and S3 for an app
 
-On a Cipi server that runs on EC2 (API 1.58+, Cipi 5.30.0+). Once: create the two IAM policies `policy()` returns in the AWS console, attach the role to the instance, then `install()`.
+On a Cipi server that runs on EC2 (API 1.58+, Cipi 5.30.0+). Once: create the two IAM policies `policy()` returns in the AWS console, attach the role to the instance, then `install()`. Its third policy, `server_lambda_policy`, is for [Lambda](#lambda-for-a-laravel-app) only.
 
 ```php
 $aws = $cipi->aws();
@@ -283,6 +284,33 @@ $aws->rotateKey('shop');
 ```
 
 Every change is a job. `disableMail()` and `disableStorage()` put the app's earlier settings back; the identity, the bucket and its files stay. Keys the app already has for AWS are refused unless `force: true`. A `ConflictException` means AWS is not set up or the server is not on EC2. Nothing in the SDK deletes an identity or a bucket, or removes AWS from the server: that is `sudo cipi aws mail|storage <app> destroy` and `sudo cipi aws uninstall` at the server's shell.
+
+### Lambda for a Laravel app
+
+On a server set up with `aws()` (API 1.59+, Cipi 5.31.0+). The account owner adds the Lambda statements to `cipi-app-boundary` and the `cipi-server-lambda` policy to the role (`aws()->policy()` returns both). The app needs `bref/bref` 3, `bref/laravel-bridge` and `bref/secrets-loader`; the database, Valkey, queues and scheduler stay on the server.
+
+```php
+$sls = $cipi->serverless();
+
+$fails = array_filter($sls->doctor('shop')['data']['checks'], fn ($c) => $c['status'] === 'fail');
+
+// Some routes on Lambda: the PDFs and the exports; the rest on nginx as before
+$cipi->jobs()->wait($sls->enableOffload('shop', ['/pdf/', '/exports/'], memory: 2048, timeout: 120));
+$sls->get('shop')['data']['alias_version'];        // the version live; every deploy and rollback moves it
+
+// Or the whole app behind CloudFront, the assets on S3, /exports/ back to the server
+$cipi->jobs()->wait($sls->enablePrimary('shop', routesVps: ['/exports/']));
+$records = $sls->get('shop')['data']['primary']['cert_records']; // add them at the DNS, then:
+$cipi->jobs()->wait($sls->enablePrimary('shop'));                // CloudFront, once the certificate is issued
+$job = $cipi->jobs()->wait($sls->cutover('shop'));                // checks, then the CNAME records to set
+$cipi->jobs()->wait($sls->failback('shop'));                      // the A records back to the server
+
+$sls->syncEnv('shop');                                 // after changing .env
+$lines = $sls->logs('shop', '30m')['data']['lines'];
+$yaml = $sls->eject('shop')['data']['yaml'];           // serverless.yml for plain Bref
+```
+
+Every change is a job. `enablePrimary()` with `routesVps: []` sends nothing back to the server, left null keeps what is set; settings left null keep their value. `disable()` is refused while cut over. A `ConflictException` means AWS or Lambda is not set up, or Lambda is off for the app. Nothing in the SDK runs artisan on Lambda or removes Lambda from the server: that is `sudo cipi serverless run|uninstall` at the server's shell.
 
 `disableFunctions()->add('shop', ['exec', 'shell_exec'])` is an async job too: it restarts the PHP-FPM of the app's PHP version. Nothing in the SDK takes a function off the list — that is `sudo cipi ini disable remove <function> --app=<app>` on the server.
 

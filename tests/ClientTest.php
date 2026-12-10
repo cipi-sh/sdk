@@ -76,6 +76,35 @@ final class ClientTest extends TestCase
         }
     }
 
+    public function test_serverless_has_no_artisan_and_no_uninstall(): void
+    {
+        $methods = array_map(static fn (\ReflectionMethod $m): string => strtolower($m->name), (new \ReflectionClass(\Cipi\Sdk\Resources\Serverless::class))->getMethods(\ReflectionMethod::IS_PUBLIC));
+        foreach (['run', 'artisan', 'uninstall'] as $verb) {
+            foreach ($methods as $name) {
+                $this->assertStringNotContainsString($verb, $name, "serverless()->{$name}: artisan on Lambda and removing Lambda are the server's shell only");
+            }
+        }
+    }
+
+    public function test_serverless_refuses_what_the_panel_would_refuse_before_sending_it(): void
+    {
+        $transport = new FakeTransport;
+        $sls = $this->client($transport)->serverless();
+        foreach ([
+            fn () => $sls->enable('shop', ['mode' => 'lambda']),
+            fn () => $sls->setup('none'),
+            fn () => $sls->logs('shop', 'yesterday'),
+            fn () => $sls->logs('shop', '1h', 'queue'),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Sent what the panel would refuse');
+            } catch (ConfigurationException) {
+            }
+        }
+        $this->assertSame([], $transport->calls);
+    }
+
     public function test_sbom_refuses_a_format_the_panel_does_not_know(): void
     {
         $this->expectException(ConfigurationException::class);
@@ -638,6 +667,23 @@ final class ClientTest extends TestCase
             'aws storage sync' => [fn (Cipi $c) => $c->aws()->sync('shop', 'storage/app/public', 'media/'), 'POST', $base.'/apps/shop/aws/storage/sync', '{"from":"storage/app/public","to":"media/"}'],
             'aws storage sync, WordPress default' => [fn (Cipi $c) => $c->aws()->sync('blog'), 'POST', $base.'/apps/blog/aws/storage/sync', null],
             'aws key rotate' => [fn (Cipi $c) => $c->aws()->rotateKey('shop'), 'POST', $base.'/apps/shop/aws/keys/rotate', null],
+            'serverless server' => [fn (Cipi $c) => $c->serverless()->server(), 'GET', $base.'/serverless', null],
+            'serverless setup' => [fn (Cipi $c) => $c->serverless()->setup(), 'POST', $base.'/serverless/setup', null],
+            'serverless setup, NAT gateway' => [fn (Cipi $c) => $c->serverless()->setup('gateway'), 'POST', $base.'/serverless/setup', '{"nat":"gateway"}'],
+            'serverless of an app' => [fn (Cipi $c) => $c->serverless()->get('shop'), 'GET', $base.'/apps/shop/serverless', null],
+            'serverless doctor' => [fn (Cipi $c) => $c->serverless()->doctor('shop'), 'GET', $base.'/apps/shop/serverless/doctor', null],
+            'serverless doctor, primary' => [fn (Cipi $c) => $c->serverless()->doctor('shop', primary: true), 'GET', $base.'/apps/shop/serverless/doctor?mode=primary', null],
+            'serverless logs' => [fn (Cipi $c) => $c->serverless()->logs('shop', '2h', 'artisan'), 'GET', $base.'/apps/shop/serverless/logs?since=2h&function=artisan', null],
+            'serverless eject' => [fn (Cipi $c) => $c->serverless()->eject('shop'), 'GET', $base.'/apps/shop/serverless/eject', null],
+            'serverless offload' => [fn (Cipi $c) => $c->serverless()->enableOffload('shop', ['/pdf/', '/exports/'], memory: 2048), 'POST', $base.'/apps/shop/serverless', '{"mode":"offload","routes":["/pdf/","/exports/"],"memory":2048}'],
+            'serverless primary' => [fn (Cipi $c) => $c->serverless()->enablePrimary('shop', ['build'], [], 'origin.example.com', timeout: 25), 'POST', $base.'/apps/shop/serverless', '{"mode":"primary","assets":["build"],"origin":"origin.example.com","timeout":25,"routes_vps":[]}'],
+            'serverless primary, settings kept' => [fn (Cipi $c) => $c->serverless()->enablePrimary('shop'), 'POST', $base.'/apps/shop/serverless', '{"mode":"primary"}'],
+            'serverless off' => [fn (Cipi $c) => $c->serverless()->disable('shop'), 'DELETE', $base.'/apps/shop/serverless', null],
+            'serverless deploy' => [fn (Cipi $c) => $c->serverless()->deploy('shop'), 'POST', $base.'/apps/shop/serverless/deploy', null],
+            'serverless deploy, forced' => [fn (Cipi $c) => $c->serverless()->deploy('shop', force: true), 'POST', $base.'/apps/shop/serverless/deploy', '{"force":true}'],
+            'serverless env sync' => [fn (Cipi $c) => $c->serverless()->syncEnv('shop'), 'POST', $base.'/apps/shop/serverless/env/sync', null],
+            'serverless cutover' => [fn (Cipi $c) => $c->serverless()->cutover('shop'), 'POST', $base.'/apps/shop/serverless/cutover', null],
+            'serverless failback' => [fn (Cipi $c) => $c->serverless()->failback('shop'), 'POST', $base.'/apps/shop/serverless/failback', null],
             'yml status' => [fn (Cipi $c) => $c->yml()->status('shop'), 'GET', $base.'/apps/shop/yml', null],
             'yml apply' => [fn (Cipi $c) => $c->yml()->apply('shop'), 'POST', $base.'/apps/shop/yml/apply', null],
             'yml auto enable' => [fn (Cipi $c) => $c->yml()->enableAuto('shop'), 'POST', $base.'/apps/shop/yml/auto/enable', null],

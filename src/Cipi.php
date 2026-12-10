@@ -44,6 +44,7 @@ use Cipi\Sdk\Resources\Rust;
 use Cipi\Sdk\Resources\Search;
 use Cipi\Sdk\Resources\Server;
 use Cipi\Sdk\Resources\ServerDomain;
+use Cipi\Sdk\Resources\Serverless;
 use Cipi\Sdk\Resources\Services;
 use Cipi\Sdk\Resources\Smtp;
 use Cipi\Sdk\Resources\SshKeys;
@@ -107,6 +108,12 @@ final class Cipi
     public function aws(): Aws
     {
         return new Aws($this->client);
+    }
+
+    /** A Laravel app on AWS Lambda with Bref (API 1.59+, Cipi 5.31.0+). No artisan on Lambda, no uninstall. */
+    public function serverless(): Serverless
+    {
+        return new Serverless($this->client);
     }
 
     public function basicAuth(): BasicAuth
