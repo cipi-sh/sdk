@@ -129,6 +129,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `monitor()`, `disk()` | read-only host insights |
 | `zeroTrust()` | Cloudflare Tunnel (read-only) and the mesh network — Tailscale or NetBird: status, join, leave, close and reopen SSH and 80/443, Tailscale SSH (API 1.48+, Cipi 5.18+, ability `zt-manage`) |
 | `protocols()` | HTTP/2 and HTTP/3 for the whole server, each off until turned on: status, on, off (API 1.51+, Cipi 5.22+, abilities `firewall-view`, `firewall-manage`) |
+| `bans()` | The addresses fail2ban and CrowdSec keep out: `list()` by jail with what is left of each ban, `check()` where one address is banned and until when, `lift()` every ban of it or one source — `recidive` (repeat offenders), `sshd`, `crowdsec` (`check()` and `lift()` of one source: API 1.59+, Cipi 5.31.0+; abilities `firewall-view`, `firewall-manage`) |
 | `updates()` | how the server updates Cipi: only releases signed by a trusted key, a delay before a new release is installed — both off by default (API 1.48+, Cipi 5.18+, abilities `updates-view`, `updates-manage`) |
 | `sync()` | apps sent to another server (`cipi sync`): this server's key, a check of the target, trust and untrust a key, the transfer as a job — no passphrase to handle (API 1.48+, Cipi 5.18+, ability `sync-manage`) |
 | `metrics()` | metrics & health history: overview, series, uptime, events, retention, heartbeat (API 1.41+, Cipi 5.11+) |
@@ -406,6 +407,28 @@ $cipi->protocols()->disableHttp2();
 ```
 
 Each change answers with the firewall as it is after it (`data`) and what the server said (`message`). The server tests nginx before it reloads and puts every file back when nginx refuses. It does not turn either on over an nginx that cannot do it or is below its security floor, nor HTTP/3 where QUIC is already set up by hand or another program holds 443/udp: a `ValidationException` (422) whose message is the reason — there is no `--force` over the API. HTTP/3 without HTTP/2 works, but a visitor whose network blocks UDP then gets HTTP/1.1; a firewall in front of the server has to let 443/udp through too.
+
+### Banned addresses: lift one ban, or all of them
+
+fail2ban's `sshd` jail bans an address after failed SSH logins; its `recidive` jail keeps out for a week an address banned again and again within a day. CrowdSec, when it runs, has decisions of its own.
+
+```php
+$where = $cipi->bans()->check('203.0.113.7')['data'];
+// ['banned' => true, 'bans' => [
+//     ['source' => 'fail2ban', 'jail' => 'recidive', 'repeat_offenders' => true, 'until' => '2026-12-17 10:00:00', 'left' => 601200, …],
+//     ['source' => 'fail2ban', 'jail' => 'sshd', 'left' => 82800, …],
+// ]]
+
+$cipi->bans()->lift('203.0.113.7', from: 'recidive');   // that ban only: sshd's stays
+$cipi->bans()->lift('203.0.113.7');                     // every ban of the address
+$cipi->bans()->lift('203.0.113.0/24', 'crowdsec');      // a CrowdSec range
+
+foreach ($cipi->bans()->list()['fail2ban']['jails'] as $jail) {
+    foreach ($jail['bans'] as $ban) { /* $ban['ip'], $ban['left'] (seconds, null for good), $ban['permanent'] */ }
+}
+```
+
+Lifting a ban in a jail also clears the address's record there, so its next ban there starts short. The address, the source and a range with a jail are checked before anything is sent (a `ConfigurationException`); an address not banned there, or a jail the server does not run, is a `ValidationException` (422) with the server's words.
 
 ### Backups to SFTP
 
