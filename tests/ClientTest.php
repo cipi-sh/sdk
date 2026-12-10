@@ -76,6 +76,69 @@ final class ClientTest extends TestCase
         }
     }
 
+    public function test_serverless_has_no_artisan_and_no_uninstall(): void
+    {
+        $methods = array_map(static fn (\ReflectionMethod $m): string => strtolower($m->name), (new \ReflectionClass(\Cipi\Sdk\Resources\Serverless::class))->getMethods(\ReflectionMethod::IS_PUBLIC));
+        foreach (['run', 'artisan', 'uninstall'] as $verb) {
+            foreach ($methods as $name) {
+                $this->assertStringNotContainsString($verb, $name, "serverless()->{$name}: artisan on Lambda and removing Lambda are the server's shell only");
+            }
+        }
+    }
+
+    public function test_serverless_refuses_what_the_panel_would_refuse_before_sending_it(): void
+    {
+        $transport = new FakeTransport;
+        $sls = $this->client($transport)->serverless();
+        foreach ([
+            fn () => $sls->enable('shop', ['mode' => 'lambda']),
+            fn () => $sls->setup('none'),
+            fn () => $sls->logs('shop', 'yesterday'),
+            fn () => $sls->logs('shop', '1h', 'queue'),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Sent what the panel would refuse');
+            } catch (ConfigurationException) {
+            }
+        }
+        $this->assertSame([], $transport->calls);
+    }
+
+    public function test_bans_refuse_what_the_panel_would_refuse_before_sending_it(): void
+    {
+        $transport = new FakeTransport;
+        $bans = $this->client($transport)->bans();
+        foreach ([
+            fn () => $bans->check('1.2.3.4;id'),
+            fn () => $bans->check('203.0.113.0/24'),
+            fn () => $bans->check('example.com'),
+            fn () => $bans->lift('--help'),
+            fn () => $bans->lift('203.0.113.7', 'rec;id'),
+            fn () => $bans->lift('203.0.113.7', ''),
+            fn () => $bans->lift('203.0.113.0/24', 'recidive'),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Sent what the panel would refuse');
+            } catch (ConfigurationException) {
+            }
+        }
+        $this->assertSame([], $transport->calls);
+    }
+
+    public function test_bans_list_reads_the_firewall(): void
+    {
+        $transport = new FakeTransport;
+        $transport->queue[] = ['status' => 200, 'headers' => [], 'body' => (string) json_encode(['data' => ['fail2ban' => ['running' => true, 'jails' => [['jail' => 'recidive', 'banned' => ['203.0.113.7'], 'repeat_offenders' => true, 'bans' => [['ip' => '203.0.113.7', 'left' => 600000]]]]], 'crowdsec' => ['decisions' => [['ip' => '198.51.100.4', 'reason' => 'x']]]]])];
+        $list = $this->client($transport)->bans()->list();
+        $this->assertSame('recidive', $list['fail2ban']['jails'][0]['jail']);
+        $this->assertTrue($list['fail2ban']['jails'][0]['repeat_offenders']);
+        $this->assertSame('198.51.100.4', $list['crowdsec_decisions'][0]['ip']);
+        $this->assertSame('GET', $transport->calls[0]['method']);
+        $this->assertStringEndsWith('/api/firewall', $transport->calls[0]['url']);
+    }
+
     public function test_sbom_refuses_a_format_the_panel_does_not_know(): void
     {
         $this->expectException(ConfigurationException::class);
@@ -638,6 +701,28 @@ final class ClientTest extends TestCase
             'aws storage sync' => [fn (Cipi $c) => $c->aws()->sync('shop', 'storage/app/public', 'media/'), 'POST', $base.'/apps/shop/aws/storage/sync', '{"from":"storage/app/public","to":"media/"}'],
             'aws storage sync, WordPress default' => [fn (Cipi $c) => $c->aws()->sync('blog'), 'POST', $base.'/apps/blog/aws/storage/sync', null],
             'aws key rotate' => [fn (Cipi $c) => $c->aws()->rotateKey('shop'), 'POST', $base.'/apps/shop/aws/keys/rotate', null],
+            'serverless server' => [fn (Cipi $c) => $c->serverless()->server(), 'GET', $base.'/serverless', null],
+            'serverless setup' => [fn (Cipi $c) => $c->serverless()->setup(), 'POST', $base.'/serverless/setup', null],
+            'serverless setup, NAT gateway' => [fn (Cipi $c) => $c->serverless()->setup('gateway'), 'POST', $base.'/serverless/setup', '{"nat":"gateway"}'],
+            'serverless of an app' => [fn (Cipi $c) => $c->serverless()->get('shop'), 'GET', $base.'/apps/shop/serverless', null],
+            'serverless doctor' => [fn (Cipi $c) => $c->serverless()->doctor('shop'), 'GET', $base.'/apps/shop/serverless/doctor', null],
+            'serverless doctor, primary' => [fn (Cipi $c) => $c->serverless()->doctor('shop', primary: true), 'GET', $base.'/apps/shop/serverless/doctor?mode=primary', null],
+            'serverless logs' => [fn (Cipi $c) => $c->serverless()->logs('shop', '2h', 'artisan'), 'GET', $base.'/apps/shop/serverless/logs?since=2h&function=artisan', null],
+            'serverless eject' => [fn (Cipi $c) => $c->serverless()->eject('shop'), 'GET', $base.'/apps/shop/serverless/eject', null],
+            'serverless offload' => [fn (Cipi $c) => $c->serverless()->enableOffload('shop', ['/pdf/', '/exports/'], memory: 2048), 'POST', $base.'/apps/shop/serverless', '{"mode":"offload","routes":["/pdf/","/exports/"],"memory":2048}'],
+            'serverless primary' => [fn (Cipi $c) => $c->serverless()->enablePrimary('shop', ['build'], [], 'origin.example.com', timeout: 25), 'POST', $base.'/apps/shop/serverless', '{"mode":"primary","assets":["build"],"origin":"origin.example.com","timeout":25,"routes_vps":[]}'],
+            'serverless primary, settings kept' => [fn (Cipi $c) => $c->serverless()->enablePrimary('shop'), 'POST', $base.'/apps/shop/serverless', '{"mode":"primary"}'],
+            'serverless off' => [fn (Cipi $c) => $c->serverless()->disable('shop'), 'DELETE', $base.'/apps/shop/serverless', null],
+            'serverless deploy' => [fn (Cipi $c) => $c->serverless()->deploy('shop'), 'POST', $base.'/apps/shop/serverless/deploy', null],
+            'serverless deploy, forced' => [fn (Cipi $c) => $c->serverless()->deploy('shop', force: true), 'POST', $base.'/apps/shop/serverless/deploy', '{"force":true}'],
+            'serverless env sync' => [fn (Cipi $c) => $c->serverless()->syncEnv('shop'), 'POST', $base.'/apps/shop/serverless/env/sync', null],
+            'serverless cutover' => [fn (Cipi $c) => $c->serverless()->cutover('shop'), 'POST', $base.'/apps/shop/serverless/cutover', null],
+            'serverless failback' => [fn (Cipi $c) => $c->serverless()->failback('shop'), 'POST', $base.'/apps/shop/serverless/failback', null],
+            'bans: where an address is banned' => [fn (Cipi $c) => $c->bans()->check('203.0.113.7'), 'GET', $base.'/firewall/bans/203.0.113.7', null],
+            'bans: where an IPv6 address is banned' => [fn (Cipi $c) => $c->bans()->check('2001:db8::7'), 'GET', $base.'/firewall/bans/2001%3Adb8%3A%3A7', null],
+            'bans: lift every ban' => [fn (Cipi $c) => $c->bans()->lift('203.0.113.7'), 'DELETE', $base.'/firewall/bans', '{"ip":"203.0.113.7"}'],
+            'bans: lift the repeat offenders ban only' => [fn (Cipi $c) => $c->bans()->lift('203.0.113.7', from: 'recidive'), 'DELETE', $base.'/firewall/bans', '{"ip":"203.0.113.7","from":"recidive"}'],
+            'bans: lift a CrowdSec range' => [fn (Cipi $c) => $c->bans()->lift('203.0.113.0/24', 'crowdsec'), 'DELETE', $base.'/firewall/bans', '{"ip":"203.0.113.0/24","from":"crowdsec"}'],
             'yml status' => [fn (Cipi $c) => $c->yml()->status('shop'), 'GET', $base.'/apps/shop/yml', null],
             'yml apply' => [fn (Cipi $c) => $c->yml()->apply('shop'), 'POST', $base.'/apps/shop/yml/apply', null],
             'yml auto enable' => [fn (Cipi $c) => $c->yml()->enableAuto('shop'), 'POST', $base.'/apps/shop/yml/auto/enable', null],

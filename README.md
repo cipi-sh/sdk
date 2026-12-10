@@ -98,6 +98,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `sbom()` | What an app's release is made of — Composer, Cargo, Go, npm, WordPress: `cyclonedx()` (CycloneDX 1.6), `spdx()` (SPDX 2.3), `summary()`; a past release, dev dependencies (API 1.57+, Cipi 5.29.0+) |
 | `auditLog()` | Who changed what: the panel API's audit trail — what was changed, read or refused, by which token, from where — and, API 1.58+ with Cipi 5.30.0+, the server's ledger of changes made over SSH, by cron and timers (`server()`); `verify()` of the hash chains (ability `audit-view`) |
 | `aws()` | SES mail and S3 storage for an app on EC2: the server's state and the IAM policies to create, `install()`; an app's identity (DKIM records, sandbox), bucket and `doctor()`; mail and storage on and off, `sync()` of existing files, `rotateKey()` (API 1.58+, Cipi 5.30.0+); deleting is the server's shell |
+| `serverless()` | A Laravel app on AWS Lambda with Bref: the server's set-up (`setup()`, NAT through the server or a gateway); an app's state, `doctor()`, `logs()`, `eject()`; `enableOffload()` (some routes), `enablePrimary()` (the whole app behind CloudFront), `disable()`, `deploy()`, `syncEnv()`, `cutover()`, `failback()` (API 1.59+, Cipi 5.31.0+); artisan on Lambda and uninstall are the server's shell |
 | `basicAuth()` | HTTP Basic Auth status, enable, disable |
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
 | `authJson()` | shared Composer `auth.json` (not Basic Auth) |
@@ -128,6 +129,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `monitor()`, `disk()` | read-only host insights |
 | `zeroTrust()` | Cloudflare Tunnel (read-only) and the mesh network — Tailscale or NetBird: status, join, leave, close and reopen SSH and 80/443, Tailscale SSH (API 1.48+, Cipi 5.18+, ability `zt-manage`) |
 | `protocols()` | HTTP/2 and HTTP/3 for the whole server, each off until turned on: status, on, off (API 1.51+, Cipi 5.22+, abilities `firewall-view`, `firewall-manage`) |
+| `bans()` | The addresses fail2ban and CrowdSec keep out: `list()` by jail with what is left of each ban, `check()` where one address is banned and until when, `lift()` every ban of it or one source — `recidive` (repeat offenders), `sshd`, `crowdsec` (`check()` and `lift()` of one source: API 1.59+, Cipi 5.31.0+; abilities `firewall-view`, `firewall-manage`) |
 | `updates()` | how the server updates Cipi: only releases signed by a trusted key, a delay before a new release is installed — both off by default (API 1.48+, Cipi 5.18+, abilities `updates-view`, `updates-manage`) |
 | `sync()` | apps sent to another server (`cipi sync`): this server's key, a check of the target, trust and untrust a key, the transfer as a job — no passphrase to handle (API 1.48+, Cipi 5.18+, ability `sync-manage`) |
 | `metrics()` | metrics & health history: overview, series, uptime, events, retention, heartbeat (API 1.41+, Cipi 5.11+) |
@@ -261,7 +263,7 @@ $cipi = Cipi::connect($url, $token, ['actor' => $user->email, 'actor_ip' => $req
 
 ### AWS: SES and S3 for an app
 
-On a Cipi server that runs on EC2 (API 1.58+, Cipi 5.30.0+). Once: create the two IAM policies `policy()` returns in the AWS console, attach the role to the instance, then `install()`.
+On a Cipi server that runs on EC2 (API 1.58+, Cipi 5.30.0+). Once: create the two IAM policies `policy()` returns in the AWS console, attach the role to the instance, then `install()`. Its third policy, `server_lambda_policy`, is for [Lambda](#lambda-for-a-laravel-app) only.
 
 ```php
 $aws = $cipi->aws();
@@ -283,6 +285,33 @@ $aws->rotateKey('shop');
 ```
 
 Every change is a job. `disableMail()` and `disableStorage()` put the app's earlier settings back; the identity, the bucket and its files stay. Keys the app already has for AWS are refused unless `force: true`. A `ConflictException` means AWS is not set up or the server is not on EC2. Nothing in the SDK deletes an identity or a bucket, or removes AWS from the server: that is `sudo cipi aws mail|storage <app> destroy` and `sudo cipi aws uninstall` at the server's shell.
+
+### Lambda for a Laravel app
+
+On a server set up with `aws()` (API 1.59+, Cipi 5.31.0+). The account owner adds the Lambda statements to `cipi-app-boundary` and the `cipi-server-lambda` policy to the role (`aws()->policy()` returns both). The app needs `bref/bref` 3, `bref/laravel-bridge` and `bref/secrets-loader`; the database, Valkey, queues and scheduler stay on the server.
+
+```php
+$sls = $cipi->serverless();
+
+$fails = array_filter($sls->doctor('shop')['data']['checks'], fn ($c) => $c['status'] === 'fail');
+
+// Some routes on Lambda: the PDFs and the exports; the rest on nginx as before
+$cipi->jobs()->wait($sls->enableOffload('shop', ['/pdf/', '/exports/'], memory: 2048, timeout: 120));
+$sls->get('shop')['data']['alias_version'];        // the version live; every deploy and rollback moves it
+
+// Or the whole app behind CloudFront, the assets on S3, /exports/ back to the server
+$cipi->jobs()->wait($sls->enablePrimary('shop', routesVps: ['/exports/']));
+$records = $sls->get('shop')['data']['primary']['cert_records']; // add them at the DNS, then:
+$cipi->jobs()->wait($sls->enablePrimary('shop'));                // CloudFront, once the certificate is issued
+$job = $cipi->jobs()->wait($sls->cutover('shop'));                // checks, then the CNAME records to set
+$cipi->jobs()->wait($sls->failback('shop'));                      // the A records back to the server
+
+$sls->syncEnv('shop');                                 // after changing .env
+$lines = $sls->logs('shop', '30m')['data']['lines'];
+$yaml = $sls->eject('shop')['data']['yaml'];           // serverless.yml for plain Bref
+```
+
+Every change is a job. `enablePrimary()` with `routesVps: []` sends nothing back to the server, left null keeps what is set; settings left null keep their value. `disable()` is refused while cut over. A `ConflictException` means AWS or Lambda is not set up, or Lambda is off for the app. Nothing in the SDK runs artisan on Lambda or removes Lambda from the server: that is `sudo cipi serverless run|uninstall` at the server's shell.
 
 `disableFunctions()->add('shop', ['exec', 'shell_exec'])` is an async job too: it restarts the PHP-FPM of the app's PHP version. Nothing in the SDK takes a function off the list — that is `sudo cipi ini disable remove <function> --app=<app>` on the server.
 
@@ -378,6 +407,28 @@ $cipi->protocols()->disableHttp2();
 ```
 
 Each change answers with the firewall as it is after it (`data`) and what the server said (`message`). The server tests nginx before it reloads and puts every file back when nginx refuses. It does not turn either on over an nginx that cannot do it or is below its security floor, nor HTTP/3 where QUIC is already set up by hand or another program holds 443/udp: a `ValidationException` (422) whose message is the reason — there is no `--force` over the API. HTTP/3 without HTTP/2 works, but a visitor whose network blocks UDP then gets HTTP/1.1; a firewall in front of the server has to let 443/udp through too.
+
+### Banned addresses: lift one ban, or all of them
+
+fail2ban's `sshd` jail bans an address after failed SSH logins; its `recidive` jail keeps out for a week an address banned again and again within a day. CrowdSec, when it runs, has decisions of its own.
+
+```php
+$where = $cipi->bans()->check('203.0.113.7')['data'];
+// ['banned' => true, 'bans' => [
+//     ['source' => 'fail2ban', 'jail' => 'recidive', 'repeat_offenders' => true, 'until' => '2026-12-17 10:00:00', 'left' => 601200, …],
+//     ['source' => 'fail2ban', 'jail' => 'sshd', 'left' => 82800, …],
+// ]]
+
+$cipi->bans()->lift('203.0.113.7', from: 'recidive');   // that ban only: sshd's stays
+$cipi->bans()->lift('203.0.113.7');                     // every ban of the address
+$cipi->bans()->lift('203.0.113.0/24', 'crowdsec');      // a CrowdSec range
+
+foreach ($cipi->bans()->list()['fail2ban']['jails'] as $jail) {
+    foreach ($jail['bans'] as $ban) { /* $ban['ip'], $ban['left'] (seconds, null for good), $ban['permanent'] */ }
+}
+```
+
+Lifting a ban in a jail also clears the address's record there, so its next ban there starts short. The address, the source and a range with a jail are checked before anything is sent (a `ConfigurationException`); an address not banned there, or a jail the server does not run, is a `ValidationException` (422) with the server's words.
 
 ### Backups to SFTP
 

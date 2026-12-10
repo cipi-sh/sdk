@@ -34,9 +34,11 @@ final class Aws extends Resource
     }
 
     /**
-     * The two IAM policies to create once in the console, with this server's
+     * The IAM policies to create once in the console, with this server's
      * account filled in: `boundary_policy` (name `boundary_name`) and
-     * `server_policy`, for the role `role_name` attached to the instance.
+     * `server_policy`, for the role `role_name` attached to the instance —
+     * and, from a server that knows Lambda, `server_lambda_policy` (name
+     * `server_lambda_policy_name`), for the same role when apps go on Lambda.
      *
      * @return array<string, mixed>
      */

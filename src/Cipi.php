@@ -9,6 +9,7 @@ use Cipi\Sdk\Resources\Apps;
 use Cipi\Sdk\Resources\Artisan;
 use Cipi\Sdk\Resources\AuditLog;
 use Cipi\Sdk\Resources\AuthJson;
+use Cipi\Sdk\Resources\Bans;
 use Cipi\Sdk\Resources\Aws;
 use Cipi\Sdk\Resources\Backups;
 use Cipi\Sdk\Resources\BasicAuth;
@@ -44,6 +45,7 @@ use Cipi\Sdk\Resources\Rust;
 use Cipi\Sdk\Resources\Search;
 use Cipi\Sdk\Resources\Server;
 use Cipi\Sdk\Resources\ServerDomain;
+use Cipi\Sdk\Resources\Serverless;
 use Cipi\Sdk\Resources\Services;
 use Cipi\Sdk\Resources\Smtp;
 use Cipi\Sdk\Resources\SshKeys;
@@ -107,6 +109,21 @@ final class Cipi
     public function aws(): Aws
     {
         return new Aws($this->client);
+    }
+
+    /**
+     * The addresses fail2ban and CrowdSec keep out: who, where one address is banned (API 1.59+,
+     * Cipi 5.31.0+), and lifting its bans — all, or one source such as recidive.
+     */
+    public function bans(): Bans
+    {
+        return new Bans($this->client);
+    }
+
+    /** A Laravel app on AWS Lambda with Bref (API 1.59+, Cipi 5.31.0+). No artisan on Lambda, no uninstall. */
+    public function serverless(): Serverless
+    {
+        return new Serverless($this->client);
     }
 
     public function basicAuth(): BasicAuth
