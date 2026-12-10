@@ -96,7 +96,8 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `limits()` | FPM, memory, workers, and the soft disk limit |
 | `disableFunctions()` | PHP functions disabled for one app, in its PHP-FPM pool: list, add (API 1.56+, Cipi 5.28.1+); taking one off is the server's shell |
 | `sbom()` | What an app's release is made of — Composer, Cargo, Go, npm, WordPress: `cyclonedx()` (CycloneDX 1.6), `spdx()` (SPDX 2.3), `summary()`; a past release, dev dependencies (API 1.57+, Cipi 5.29.0+) |
-| `auditLog()` | The panel API's audit trail — what was changed, read or refused, by which token, from where — and `verify()` of its hash chain (API 1.57+, ability `audit-view`) |
+| `auditLog()` | Who changed what: the panel API's audit trail — what was changed, read or refused, by which token, from where — and, API 1.58+ with Cipi 5.30.0+, the server's ledger of changes made over SSH, by cron and timers (`server()`); `verify()` of the hash chains (ability `audit-view`) |
+| `aws()` | SES mail and S3 storage for an app on EC2: the server's state and the IAM policies to create, `install()`; an app's identity (DKIM records, sandbox), bucket and `doctor()`; mail and storage on and off, `sync()` of existing files, `rotateKey()` (API 1.58+, Cipi 5.30.0+); deleting is the server's shell |
 | `basicAuth()` | HTTP Basic Auth status, enable, disable |
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
 | `authJson()` | shared Composer `auth.json` (not Basic Auth) |
@@ -241,13 +242,47 @@ $spdx = $cipi->sbom()->spdx('shop', dev: true, release: '20261209101500');
 // Who changed what in the last 30 days, and whether the trail is intact
 $records = $cipi->auditLog()->list(['days' => 30, 'app' => 'shop'])['data'];
 $chain = $cipi->auditLog()->verify()['data']['chain']; // ok | broken | empty
+
+// What was changed on the server itself — sudo cipi over SSH, cron, timers (API 1.58+, Cipi 5.30.0+)
+$ssh = $cipi->auditLog()->server(['days' => 7])['data'];   // source: server, origin, operator, key, ip, action, command
+$serverChain = $cipi->auditLog()->verify()['data']['server']['chain'] ?? null;
 ```
 
 The trail records the token; pass `actor` (or `CIPI_ACTOR` in Laravel) to say who, behind it, is acting — a script's name, a deploy bot, a person. It is sent as `X-Cipi-Actor` and recorded as claimed:
 
 ```php
 $cipi = Cipi::connect($url, $token, ['actor' => 'release-bot']);
+
+// An app acting for its users, from its own server: who, and where they are (API 1.58+)
+$cipi = Cipi::connect($url, $token, ['actor' => $user->email, 'actor_ip' => $request->ip()]);
 ```
+
+`actor_ip` must be one IP address; it is sent as `X-Cipi-Actor-Ip` and recorded as `actor_ip`, claimed, next to the address the API saw.
+
+### AWS: SES and S3 for an app
+
+On a Cipi server that runs on EC2 (API 1.58+, Cipi 5.30.0+). Once: create the two IAM policies `policy()` returns in the AWS console, attach the role to the instance, then `install()`.
+
+```php
+$aws = $cipi->aws();
+
+$policies = $aws->policy()['data'];            // boundary_policy, server_policy, with the account filled in
+$cipi->jobs()->wait($aws->install());          // the role checked, only root may use it
+
+// Mail through SES: then add the DKIM records at the DNS
+$cipi->jobs()->wait($aws->enableMail('shop', 'example.com'));
+$records = $aws->get('shop')['data']['mail']['records']; // [{type: CNAME, name, value}, …]
+$sandbox = $aws->get('shop')['data']['mail']['sandbox'];  // true: only verified addresses until AWS lifts it
+
+// Files on a bucket of its own, readable by anyone only under avatars/
+$cipi->jobs()->wait($aws->enableStorage('shop', ['avatars/']));
+$aws->sync('shop', from: 'storage/app/public', to: 'avatars/'); // existing files, nothing deleted
+
+$missing = array_filter($aws->doctor('shop')['data']['checks'], fn ($c) => $c['status'] === 'fail');
+$aws->rotateKey('shop');
+```
+
+Every change is a job. `disableMail()` and `disableStorage()` put the app's earlier settings back; the identity, the bucket and its files stay. Keys the app already has for AWS are refused unless `force: true`. A `ConflictException` means AWS is not set up or the server is not on EC2. Nothing in the SDK deletes an identity or a bucket, or removes AWS from the server: that is `sudo cipi aws mail|storage <app> destroy` and `sudo cipi aws uninstall` at the server's shell.
 
 `disableFunctions()->add('shop', ['exec', 'shell_exec'])` is an async job too: it restarts the PHP-FPM of the app's PHP version. Nothing in the SDK takes a function off the list — that is `sudo cipi ini disable remove <function> --app=<app>` on the server.
 

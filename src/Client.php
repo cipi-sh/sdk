@@ -110,6 +110,11 @@ final class Client
         if ($this->options->actor !== null) {
             $headers[] = 'X-Cipi-Actor: '.$this->options->actor;
         }
+        // …and where that person is (API 1.58+): an app that calls the API on
+        // behalf of its users, from its own server, says where the user is.
+        if ($this->options->actorIp !== null) {
+            $headers[] = 'X-Cipi-Actor-Ip: '.$this->options->actorIp;
+        }
         if ($body !== null && $contentType !== null) {
             $headers[] = 'Content-Type: '.$contentType;
         }

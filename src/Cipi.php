@@ -9,6 +9,7 @@ use Cipi\Sdk\Resources\Apps;
 use Cipi\Sdk\Resources\Artisan;
 use Cipi\Sdk\Resources\AuditLog;
 use Cipi\Sdk\Resources\AuthJson;
+use Cipi\Sdk\Resources\Aws;
 use Cipi\Sdk\Resources\Backups;
 use Cipi\Sdk\Resources\BasicAuth;
 use Cipi\Sdk\Resources\Databases;
@@ -100,6 +101,12 @@ final class Cipi
     public function auditLog(): AuditLog
     {
         return new AuditLog($this->client);
+    }
+
+    /** SES mail and S3 storage for an app on EC2 (API 1.58+, Cipi 5.30.0+). Nothing here deletes. */
+    public function aws(): Aws
+    {
+        return new Aws($this->client);
     }
 
     public function basicAuth(): BasicAuth
