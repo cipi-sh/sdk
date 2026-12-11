@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cipi\Sdk\Resources;
 
+use Cipi\Sdk\Exception\ConfigurationException;
+
 /**
  * AWS for an app (API 1.58+, Cipi 5.30.0+ on an EC2 instance): its mail
  * through Amazon SES and its files on an S3 bucket of its own, for Laravel,
@@ -14,10 +16,18 @@ namespace Cipi\Sdk\Resources;
  * written where the app reads it, never returned. Reads need `aws-view`,
  * changes `aws-manage` and are jobs: poll the returned job_id.
  *
- * Nothing here deletes: an SES identity, a bucket and AWS itself are removed
- * at the server's shell only (`sudo cipi aws mail|storage <app> destroy`,
- * `sudo cipi aws uninstall`). A 409 (ConflictException) means AWS is not set
- * up or the server is not on EC2.
+ * With API 1.60+ and Cipi 5.32.0+, also its database on RDS, its cache (and
+ * sessions) on ElastiCache for Valkey and its jobs on SQS: the server's
+ * shared instance — a database, a user and a password of the app's own, a
+ * Valkey user that reaches only its keys — or one of its own (`dedicated`).
+ * An instance is created on first use (5 to 15 minutes; it costs by the hour):
+ * the job is given two hours.
+ *
+ * Nothing here deletes: an SES identity, a bucket, a database, a cache, queues,
+ * an instance and AWS itself are removed at the server's shell only
+ * (`sudo cipi aws mail|storage|database|cache|queues <app> destroy`,
+ * `sudo cipi aws instances destroy`, `sudo cipi aws uninstall`). A 409
+ * (ConflictException) means AWS is not set up or the server is not on EC2.
  */
 final class Aws extends Resource
 {
@@ -154,5 +164,124 @@ final class Aws extends Resource
     public function rotateKey(string $app): array
     {
         return $this->client->post($this->appPath($app).'/aws/keys/rotate');
+    }
+
+    /**
+     * The RDS and ElastiCache instances of the server (API 1.60+): `network`
+     * (the data subnets and their security group) and `instances` — id, kind
+     * (database|cache), engine, version, class, shared, status, endpoint, and
+     * the `apps` on each.
+     *
+     * @return array<string, mixed>
+     */
+    public function instances(): array
+    {
+        return $this->client->get('/aws/instances');
+    }
+
+    /**
+     * Queue moving the app's database to RDS (API 1.60+): copied from the
+     * server (Laravel in maintenance meanwhile; WordPress and Symfony need
+     * `$force`, having no maintenance mode), then `.env` pointed at it. The
+     * engine and version are the server's. `$copy` false switches without
+     * copying; `$replace` copies over what RDS already holds of the app.
+     * `$dedicated`, `$class` and `$storage` (GB) are for a new instance.
+     *
+     * @return array<string, mixed>
+     */
+    public function enableDatabase(string $app, bool $dedicated = false, ?string $class = null, ?int $storage = null,
+        bool $copy = true, bool $replace = false, bool $force = false): array
+    {
+        if (! $copy && $replace) {
+            throw new ConfigurationException('replace copies over what RDS holds: not with copy false');
+        }
+        if ($class !== null && preg_match('/^db\.[a-z0-9]+\.[a-z0-9]+$/', $class) !== 1) {
+            throw new ConfigurationException("Invalid instance class '{$class}': like db.t4g.micro, db.t4g.small");
+        }
+        if ($storage !== null && ($storage < 20 || $storage > 6000)) {
+            throw new ConfigurationException('storage is in GB, 20 to 6000');
+        }
+        $body = $this->withoutNulls(['class' => $class, 'storage' => $storage])
+            + ($dedicated ? ['dedicated' => true] : [])
+            + ($copy ? [] : ['copy' => false])
+            + ($replace ? ['replace' => true] : [])
+            + ($force ? ['force' => true] : []);
+
+        return $this->client->post($this->appPath($app).'/aws/database', $body === [] ? null : $body);
+    }
+
+    /**
+     * Queue going back to the database on the server, as it was when the app
+     * moved. What the app wrote on RDS since then stays there: the API asks
+     * for `yes`, which this sends. The database on RDS is kept.
+     *
+     * @return array<string, mixed>
+     */
+    public function disableDatabase(string $app): array
+    {
+        return $this->client->delete($this->appPath($app).'/aws/database', ['yes' => true]);
+    }
+
+    /**
+     * Queue keeping the app's cache — and with `$sessions` its sessions —
+     * on ElastiCache for Valkey (API 1.60+; Laravel and Symfony). `$sessions`
+     * null leaves them as they are. On the shared instance the app's user
+     * reaches only its keys.
+     *
+     * @return array<string, mixed>
+     */
+    public function enableCache(string $app, bool $dedicated = false, ?string $class = null, ?bool $sessions = null): array
+    {
+        if ($class !== null && preg_match('/^cache\.[a-z0-9]+\.[a-z0-9]+$/', $class) !== 1) {
+            throw new ConfigurationException("Invalid node type '{$class}': like cache.t4g.micro");
+        }
+        $body = $this->withoutNulls(['class' => $class, 'sessions' => $sessions]) + ($dedicated ? ['dedicated' => true] : []);
+
+        return $this->client->post($this->appPath($app).'/aws/cache', $body === [] ? null : $body);
+    }
+
+    /**
+     * Queue going back to Valkey on the server.
+     *
+     * @return array<string, mixed>
+     */
+    public function disableCache(string $app): array
+    {
+        return $this->client->delete($this->appPath($app).'/aws/cache');
+    }
+
+    /**
+     * Queue sending the app's jobs to SQS queues of its own (API 1.60+;
+     * Laravel and Symfony): `<queue>-cipi-<app>`, each with a dead-letter
+     * queue; the first name is the default queue. They replace the app's
+     * list. Laravel's workers of those queues read SQS.
+     *
+     * @param  list<string>  $names
+     * @return array<string, mixed>
+     */
+    public function enableQueues(string $app, array $names): array
+    {
+        $names = array_values(array_unique(array_map('strval', $names)));
+        if ($names === [] || count($names) > 10) {
+            throw new ConfigurationException('One to ten queues');
+        }
+        foreach ($names as $q) {
+            if (preg_match('/^[a-z0-9][a-z0-9_-]{0,35}$/', $q) !== 1) {
+                throw new ConfigurationException("Invalid queue '{$q}': lowercase letters, digits, - and _ (36 at most)");
+            }
+        }
+
+        return $this->client->post($this->appPath($app).'/aws/queues', ['names' => $names]);
+    }
+
+    /**
+     * Queue going back to the app's own queue connection. The queues and
+     * what they hold stay.
+     *
+     * @return array<string, mixed>
+     */
+    public function disableQueues(string $app): array
+    {
+        return $this->client->delete($this->appPath($app).'/aws/queues');
     }
 }

@@ -97,7 +97,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `disableFunctions()` | PHP functions disabled for one app, in its PHP-FPM pool: list, add (API 1.56+, Cipi 5.28.1+); taking one off is the server's shell |
 | `sbom()` | What an app's release is made of — Composer, Cargo, Go, npm, WordPress: `cyclonedx()` (CycloneDX 1.6), `spdx()` (SPDX 2.3), `summary()`; a past release, dev dependencies (API 1.57+, Cipi 5.29.0+) |
 | `auditLog()` | Who changed what: the panel API's audit trail — what was changed, read or refused, by which token, from where — and, API 1.58+ with Cipi 5.30.0+, the server's ledger of changes made over SSH, by cron and timers (`server()`); `verify()` of the hash chains (ability `audit-view`) |
-| `aws()` | SES mail and S3 storage for an app on EC2: the server's state and the IAM policies to create, `install()`; an app's identity (DKIM records, sandbox), bucket and `doctor()`; mail and storage on and off, `sync()` of existing files, `rotateKey()` (API 1.58+, Cipi 5.30.0+); deleting is the server's shell |
+| `aws()` | SES mail and S3 storage for an app on EC2: the server's state and the IAM policies to create, `install()`; an app's identity (DKIM records, sandbox), bucket and `doctor()`; mail and storage on and off, `sync()` of existing files, `rotateKey()` (API 1.58+, Cipi 5.30.0+); its database on RDS, cache on ElastiCache, jobs on SQS, and the server's `instances()` (API 1.60+, Cipi 5.32.0+); deleting is the server's shell |
 | `serverless()` | A Laravel app on AWS Lambda with Bref: the server's set-up (`setup()`, NAT through the server or a gateway); an app's state, `doctor()`, `logs()`, `eject()`; `enableOffload()` (some routes), `enablePrimary()` (the whole app behind CloudFront), `disable()`, `deploy()`, `syncEnv()`, `cutover()`, `failback()` (API 1.59+, Cipi 5.31.0+); artisan on Lambda and uninstall are the server's shell |
 | `basicAuth()` | HTTP Basic Auth status, enable, disable |
 | `env()` | read and merge `.env` keys; reorder them (API 1.43+, Cipi 5.13+) |
@@ -285,6 +285,37 @@ $aws->rotateKey('shop');
 ```
 
 Every change is a job. `disableMail()` and `disableStorage()` put the app's earlier settings back; the identity, the bucket and its files stay. Keys the app already has for AWS are refused unless `force: true`. A `ConflictException` means AWS is not set up or the server is not on EC2. Nothing in the SDK deletes an identity or a bucket, or removes AWS from the server: that is `sudo cipi aws mail|storage <app> destroy` and `sudo cipi aws uninstall` at the server's shell.
+
+### AWS: the database on RDS, the cache on ElastiCache, the jobs on SQS
+
+On a server set up with `aws()` (API 1.60+, Cipi 5.32.0+).
+- **Setup.** The account owner attaches a fourth policy, `cipi-server-data`, to the role, and adds the `AppQueues` statement to `cipi-app-boundary`: `policy()` returns both.
+- **Instances.** One RDS instance and one ElastiCache instance per server are shared by the apps, each app with a database, a user and a password of its own; `dedicated: true` gives an app one of its own. An instance is created on first use, which takes 5 to 15 minutes.
+
+```php
+$aws = $cipi->aws();
+
+// The database: copied from the server (Laravel in maintenance meanwhile), the same engine and version
+$cipi->jobs()->wait($aws->enableDatabase('shop'));
+$cipi->jobs()->wait($aws->enableDatabase('big', dedicated: true, class: 'db.m7g.large', storage: 100));
+$aws->get('shop')['data']['database'];         // instance, attached, endpoint, since — never a password
+
+// The cache, and the sessions (everyone signs in again once)
+$cipi->jobs()->wait($aws->enableCache('shop', sessions: true));
+
+// The jobs: <queue>-cipi-shop, each with a dead-letter queue; the first is the default
+$cipi->jobs()->wait($aws->enableQueues('shop', ['default', 'pdf']));
+
+foreach ($aws->instances()['data']['instances'] as $i) { /* id, kind, engine, class, shared, status, apps */ }
+
+$aws->disableDatabase('shop');                 // back to the database on the server, as it was
+```
+
+- **Defaults.** `enableDatabase()` copies by default. `copy: false` switches without copying; `replace: true` copies over what RDS already holds of the app. WordPress and Symfony have no maintenance mode, so copying them needs `force: true`.
+- **Going back.** `disableDatabase()` returns to the server's database. What the app wrote on RDS since it moved stays there, and the API asks for that `yes`, which the SDK sends.
+- **Shared cache.** On the shared cache the app reaches only its keys, so `cache:clear` is refused there.
+- **Checks before sending.** Class names, storage, queue names, and `replace` with `copy: false` are checked before anything is sent; a bad one throws a `ConfigurationException`.
+- **Deleting.** Nothing here deletes a database, a cache, queues or an instance: that is `sudo cipi aws database|cache|queues <app> destroy` and `sudo cipi aws instances destroy` at the server's shell.
 
 ### Lambda for a Laravel app
 

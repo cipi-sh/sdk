@@ -66,6 +66,28 @@ final class ClientTest extends TestCase
         Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => new FakeTransport, 'actor' => "andrea\r\nX-Evil: 1"]);
     }
 
+    public function test_aws_data_refuses_before_sending(): void
+    {
+        $t = new FakeTransport;
+        $c = Cipi::connect('https://panel.example.com', 'secret-token', ['transport' => $t]);
+        foreach ([
+            fn () => $c->aws()->enableDatabase('shop', class: 'cache.t4g.micro'),
+            fn () => $c->aws()->enableDatabase('shop', storage: 10),
+            fn () => $c->aws()->enableDatabase('shop', copy: false, replace: true),
+            fn () => $c->aws()->enableCache('shop', class: 'db.t4g.micro'),
+            fn () => $c->aws()->enableQueues('shop', []),
+            fn () => $c->aws()->enableQueues('shop', ['Bad']),
+            fn () => $c->aws()->enableQueues('shop', array_map(static fn (int $i): string => 'q'.$i, range(1, 11))),
+        ] as $i => $call) {
+            try {
+                $call();
+                $this->fail("call {$i} was sent");
+            } catch (\Cipi\Sdk\Exception\ConfigurationException) {
+                $this->assertSame([], $t->calls, "call {$i}: nothing sent");
+            }
+        }
+    }
+
     public function test_aws_has_nothing_that_deletes(): void
     {
         $methods = array_map(static fn (\ReflectionMethod $m): string => strtolower($m->name), (new \ReflectionClass(\Cipi\Sdk\Resources\Aws::class))->getMethods(\ReflectionMethod::IS_PUBLIC));
@@ -701,6 +723,17 @@ final class ClientTest extends TestCase
             'aws storage sync' => [fn (Cipi $c) => $c->aws()->sync('shop', 'storage/app/public', 'media/'), 'POST', $base.'/apps/shop/aws/storage/sync', '{"from":"storage/app/public","to":"media/"}'],
             'aws storage sync, WordPress default' => [fn (Cipi $c) => $c->aws()->sync('blog'), 'POST', $base.'/apps/blog/aws/storage/sync', null],
             'aws key rotate' => [fn (Cipi $c) => $c->aws()->rotateKey('shop'), 'POST', $base.'/apps/shop/aws/keys/rotate', null],
+            'aws instances' => [fn (Cipi $c) => $c->aws()->instances(), 'GET', $base.'/aws/instances', null],
+            'aws database on' => [fn (Cipi $c) => $c->aws()->enableDatabase('shop'), 'POST', $base.'/apps/shop/aws/database', null],
+            'aws database on, dedicated' => [fn (Cipi $c) => $c->aws()->enableDatabase('shop', dedicated: true, class: 'db.t4g.small', storage: 50, replace: true), 'POST', $base.'/apps/shop/aws/database', '{"class":"db.t4g.small","storage":50,"dedicated":true,"replace":true}'],
+            'aws database on, no copy, forced' => [fn (Cipi $c) => $c->aws()->enableDatabase('blog', copy: false, force: true), 'POST', $base.'/apps/blog/aws/database', '{"copy":false,"force":true}'],
+            'aws database off' => [fn (Cipi $c) => $c->aws()->disableDatabase('shop'), 'DELETE', $base.'/apps/shop/aws/database', '{"yes":true}'],
+            'aws cache on' => [fn (Cipi $c) => $c->aws()->enableCache('shop'), 'POST', $base.'/apps/shop/aws/cache', null],
+            'aws cache on, sessions, dedicated' => [fn (Cipi $c) => $c->aws()->enableCache('shop', true, 'cache.t4g.small', true), 'POST', $base.'/apps/shop/aws/cache', '{"class":"cache.t4g.small","sessions":true,"dedicated":true}'],
+            'aws cache on, sessions off' => [fn (Cipi $c) => $c->aws()->enableCache('shop', sessions: false), 'POST', $base.'/apps/shop/aws/cache', '{"sessions":false}'],
+            'aws cache off' => [fn (Cipi $c) => $c->aws()->disableCache('shop'), 'DELETE', $base.'/apps/shop/aws/cache', null],
+            'aws queues on' => [fn (Cipi $c) => $c->aws()->enableQueues('shop', ['default', 'pdf', 'default']), 'POST', $base.'/apps/shop/aws/queues', '{"names":["default","pdf"]}'],
+            'aws queues off' => [fn (Cipi $c) => $c->aws()->disableQueues('shop'), 'DELETE', $base.'/apps/shop/aws/queues', null],
             'serverless server' => [fn (Cipi $c) => $c->serverless()->server(), 'GET', $base.'/serverless', null],
             'serverless setup' => [fn (Cipi $c) => $c->serverless()->setup(), 'POST', $base.'/serverless/setup', null],
             'serverless setup, NAT gateway' => [fn (Cipi $c) => $c->serverless()->setup('gateway'), 'POST', $base.'/serverless/setup', '{"nat":"gateway"}'],
