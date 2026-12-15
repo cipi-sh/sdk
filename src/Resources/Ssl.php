@@ -168,6 +168,107 @@ final class Ssl extends Resource
         return $this->client->delete('/ssl/dns/'.$this->client->segment($account));
     }
 
+    /**
+     * The certificate authorities of your own the server trusts, besides the
+     * public ones: name, subject, issuer, expiry, SHA-256. API 1.61+, Cipi 5.33+.
+     *
+     * @return array<string, mixed>
+     */
+    public function trusted(): array
+    {
+        return $this->client->get('/ssl/trust');
+    }
+
+    /**
+     * Trust a CA of your own on the server — the root of the company's CA, say:
+     * curl and the post-deploy health check, PHP, Git, Composer and certbot on
+     * the server then trust what it signs. $certificate is its PEM certificate
+     * (one); $name comes from its CN when left out. Synchronous; the answer's
+     * `data.added` is false when the same certificate was trusted already.
+     * A server's certificate, an expired one or several in one text are a
+     * ValidationException in the server's words.
+     *
+     * @return array<string, mixed>
+     */
+    public function trust(string $certificate, ?string $name = null): array
+    {
+        if (! str_contains($certificate, '-----BEGIN CERTIFICATE-----')) {
+            throw new ConfigurationException('The CA certificate is not PEM text. Pass the content of the file, or use trustFromFile().');
+        }
+
+        return $this->client->post('/ssl/trust', $this->withoutNulls([
+            'certificate' => $certificate,
+            'name' => $name,
+        ]));
+    }
+
+    /**
+     * trust() with the file the CA gives (root-ca.pem, ca.crt in PEM).
+     *
+     * @return array<string, mixed>
+     */
+    public function trustFromFile(string $certificateFile, ?string $name = null): array
+    {
+        return $this->trust($this->pemFile($certificateFile, 'CA certificate'), $name);
+    }
+
+    /**
+     * Stop trusting a CA of your own. 404 (NotFoundException) for a name the server does not have.
+     *
+     * @return array<string, mixed>
+     */
+    public function untrust(string $name): array
+    {
+        return $this->client->delete('/ssl/trust/'.$this->client->segment($name));
+    }
+
+    /**
+     * Where new certificates are asked for: `ca` is "letsencrypt" or "custom",
+     * with the ACME `server`, whether it answers now (`reachable`), the EAB key
+     * id (never the HMAC key) and the certificates that renew from it.
+     * API 1.61+, Cipi 5.33+.
+     *
+     * @return array<string, mixed>
+     */
+    public function acme(): array
+    {
+        return $this->client->get('/ssl/acme');
+    }
+
+    /**
+     * Ask every new certificate — apps, previews, panels — of the ACME server of
+     * a CA of your own (step-ca, Vault PKI, EJBCA…) instead of Let's Encrypt.
+     * $server is the https:// URL of its ACME directory; $eabKid and $eabHmac
+     * together when the CA asks for an external account binding. The server is
+     * asked for its directory first: one that does not answer, or whose
+     * certificate the server does not trust (trust() its root first), is a
+     * ValidationException. Each certificate renews where it was issued.
+     *
+     * @return array<string, mixed>
+     */
+    public function setAcme(string $server, ?string $eabKid = null, ?string $eabHmac = null): array
+    {
+        if (($eabKid === null || $eabKid === '') !== ($eabHmac === null || $eabHmac === '')) {
+            throw new ConfigurationException('An external account binding takes both the key id and the HMAC key.');
+        }
+
+        return $this->client->put('/ssl/acme', $this->withoutNulls([
+            'server' => $server,
+            'eab_kid' => $eabKid !== '' ? $eabKid : null,
+            'eab_hmac' => $eabHmac !== '' ? $eabHmac : null,
+        ]));
+    }
+
+    /**
+     * Back to Let's Encrypt for new certificates.
+     *
+     * @return array<string, mixed>
+     */
+    public function removeAcme(): array
+    {
+        return $this->client->delete('/ssl/acme');
+    }
+
     private function pemFile(string $path, string $what): string
     {
         if (! is_file($path) || ! is_readable($path)) {
