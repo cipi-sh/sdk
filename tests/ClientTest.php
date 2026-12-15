@@ -624,6 +624,44 @@ final class ClientTest extends TestCase
         );
     }
 
+    public function test_a_ca_that_is_not_pem_or_half_an_account_binding_is_not_sent(): void
+    {
+        $transport = new FakeTransport;
+        $ssl = $this->client($transport)->ssl();
+
+        foreach ([
+            fn () => $ssl->trust('/usr/local/share/ca-certificates/root.crt'),
+            fn () => $ssl->trustFromFile('/nonexistent/root-ca.pem'),
+            fn () => $ssl->setAcme('https://ca.internal/directory', 'kid-1'),
+            fn () => $ssl->setAcme('https://ca.internal/directory', null, 'hmac-key'),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Sent what the panel would refuse');
+            } catch (ConfigurationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->assertSame([], $transport->calls);
+    }
+
+    public function test_a_ca_is_trusted_from_its_file(): void
+    {
+        $transport = new FakeTransport;
+        $dir = sys_get_temp_dir().'/cipi-sdk-ca-'.getmypid();
+        @mkdir($dir);
+        file_put_contents($dir.'/root.pem', "-----BEGIN CERTIFICATE-----\nROOT\n-----END CERTIFICATE-----\n");
+        try {
+            $this->client($transport)->ssl()->trustFromFile($dir.'/root.pem');
+        } finally {
+            @unlink($dir.'/root.pem');
+            @rmdir($dir);
+        }
+        $this->assertSame('POST', $transport->calls[0]['method']);
+        $this->assertSame('https://panel.test/api/ssl/trust', $transport->calls[0]['url']);
+        $this->assertSame('{"certificate":"-----BEGIN CERTIFICATE-----\nROOT\n-----END CERTIFICATE-----\n"}', $transport->calls[0]['body']);
+    }
+
     public function test_a_path_or_a_missing_file_is_not_sent_as_a_certificate(): void
     {
         $transport = new FakeTransport;
@@ -787,6 +825,14 @@ final class ClientTest extends TestCase
             'ssl dns list' => [fn (Cipi $c) => $c->ssl()->dnsAccounts(), 'GET', $base.'/ssl/dns', null],
             'ssl dns set' => [fn (Cipi $c) => $c->ssl()->setDnsAccount('cf-token-value-xxxxxxxx', 'prod'), 'PUT', $base.'/ssl/dns', '{"name":"prod","token":"cf-token-value-xxxxxxxx"}'],
             'ssl dns remove' => [fn (Cipi $c) => $c->ssl()->removeDnsAccount('prod'), 'DELETE', $base.'/ssl/dns/prod', null],
+            'ssl trusted' => [fn (Cipi $c) => $c->ssl()->trusted(), 'GET', $base.'/ssl/trust', null],
+            'ssl trust' => [fn (Cipi $c) => $c->ssl()->trust("-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n", 'acme-root'), 'POST', $base.'/ssl/trust', '{"certificate":"-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n","name":"acme-root"}'],
+            'ssl trust, the name from the certificate' => [fn (Cipi $c) => $c->ssl()->trust('-----BEGIN CERTIFICATE-----'), 'POST', $base.'/ssl/trust', '{"certificate":"-----BEGIN CERTIFICATE-----"}'],
+            'ssl untrust' => [fn (Cipi $c) => $c->ssl()->untrust('acme-root'), 'DELETE', $base.'/ssl/trust/acme-root', null],
+            'ssl acme' => [fn (Cipi $c) => $c->ssl()->acme(), 'GET', $base.'/ssl/acme', null],
+            'ssl acme set' => [fn (Cipi $c) => $c->ssl()->setAcme('https://ca.internal:9000/acme/acme/directory'), 'PUT', $base.'/ssl/acme', '{"server":"https://ca.internal:9000/acme/acme/directory"}'],
+            'ssl acme set with eab' => [fn (Cipi $c) => $c->ssl()->setAcme('https://ca.internal/directory', 'kid-1', 'hmac-key'), 'PUT', $base.'/ssl/acme', '{"server":"https://ca.internal/directory","eab_kid":"kid-1","eab_hmac":"hmac-key"}'],
+            'ssl acme remove' => [fn (Cipi $c) => $c->ssl()->removeAcme(), 'DELETE', $base.'/ssl/acme', null],
             'packages' => [fn (Cipi $c) => $c->packages()->list(), 'GET', $base.'/packages', null],
             'packages install' => [fn (Cipi $c) => $c->packages()->install('browsershot'), 'POST', $base.'/packages/browsershot', null],
             'packages remove' => [fn (Cipi $c) => $c->packages()->remove('fonts-cjk'), 'DELETE', $base.'/packages/fonts-cjk', null],
