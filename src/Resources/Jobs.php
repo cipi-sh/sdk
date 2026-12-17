@@ -60,7 +60,7 @@ final class Jobs extends Resource
     public const DEPLOY_WAIT_SECONDS = 7260;
 
     /** The jobs that are long by nature: followed for DEPLOY_WAIT_SECONDS. */
-    public const LONG_JOBS = ['app-deploy', 'sync-push'];
+    public const LONG_JOBS = ['app-deploy', 'sync-push', 'db-uninstall'];
 
     /**
      * Poll until the job is completed or failed.

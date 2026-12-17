@@ -189,7 +189,9 @@ final class JobsTest extends TestCase
         $this->assertSame(7260, Jobs::waitSecondsFor(['type' => 'app-deploy', 'status' => 'pending']));
         // A transfer of apps to another server is as long by nature.
         $this->assertSame(7260, Jobs::waitSecondsFor(['data' => ['id' => 'j', 'type' => 'sync-push', 'status' => 'running']]));
-        $this->assertSame(['app-deploy', 'sync-push'], Jobs::LONG_JOBS);
+        // And so is the removal of a database server: a last dump of every database first.
+        $this->assertSame(7260, Jobs::waitSecondsFor(['data' => ['id' => 'j', 'type' => 'db-uninstall', 'status' => 'running']]));
+        $this->assertSame(['app-deploy', 'sync-push', 'db-uninstall'], Jobs::LONG_JOBS);
         $this->assertSame(300, Jobs::waitSecondsFor(['data' => ['type' => 'app-deploy-rollback', 'status' => 'running']]));
         $this->assertSame(300, Jobs::waitSecondsFor(['data' => ['type' => 'ssl-install', 'status' => 'running']]));
         $this->assertSame(300, Jobs::waitSecondsFor(['data' => ['status' => 'running']]));
