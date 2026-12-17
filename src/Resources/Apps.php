@@ -278,4 +278,53 @@ final class Apps extends Resource
             'rotate_secret' => $rotateSecret,
         ]);
     }
+
+    /**
+     * The key the app reads its repository with (cipi app deploy-key).
+     * Synchronous: {"data": {app, public_key, type, fingerprint, repository,
+     * branch, public_repository, needed, provider, provider_label, token,
+     * registered, key_id, title, where}}.
+     *
+     * needed is false for an app with no repository or a public one. token: a
+     * token for that forge is saved on the server; registered: Cipi put the key
+     * on the repository itself. where lists where to add public_key by hand
+     * ([] when it is not needed). public_key, type, fingerprint, repository,
+     * branch, provider, provider_label and key_id may be null.
+     *
+     * Ability apps-view or deploy-manage. Requires cipi/api ≥ 1.62.0 and Cipi
+     * CLI ≥ 5.34.0. An app with no key is a ValidationException (422).
+     *
+     * @return array<string, mixed>
+     */
+    public function deployKey(string $name): array
+    {
+        return $this->client->get($this->appPath($name).'/deploy-key');
+    }
+
+    /**
+     * Make a new deploy key for the app (cipi app deploy-key --regenerate).
+     * Synchronous: what deployKey() returns plus regenerated, manual,
+     * forge_error, previous_fingerprint, previous_removed, repository_access
+     * (ok, nobranch, denied, or null when the key was not put on the forge)
+     * and repository_error.
+     *
+     * With a token for the forge saved on the server, the new key is put on
+     * the repository first. A forge that refuses — typically a token that may
+     * not manage that repository's deploy keys — is a ValidationException
+     * whose forgeRefused() is true: nothing changed, the app still reads the
+     * repository with its key. Call again with $manual: the forge is not asked,
+     * the key is made (registered false, manual true) and where says where to
+     * add it by hand; the app's deploys fail until it is there.
+     *
+     * Refused (422) while a deploy of the app is running. Ability
+     * deploy-manage. Requires cipi/api ≥ 1.62.0 and Cipi CLI ≥ 5.34.0.
+     *
+     * @return array<string, mixed>
+     */
+    public function regenerateDeployKey(string $name, bool $manual = false): array
+    {
+        return $this->client->post($this->appPath($name).'/deploy-key/regenerate', [
+            'manual' => $manual,
+        ]);
+    }
 }

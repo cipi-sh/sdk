@@ -495,6 +495,79 @@ final class ClientTest extends TestCase
         }
     }
 
+    public function test_a_forge_that_refuses_the_new_deploy_key_says_so_and_manual_goes_on(): void
+    {
+        $refusal = "GitHub did not take the new key: GitHub deploy key failed (HTTP 404): 'acme/shop' is not visible to the saved token";
+        $transport = new FakeTransport;
+        $transport->queue[] = ['status' => 422, 'body' => json_encode(['error' => $refusal, 'forge_refused' => true, 'hint' => 'manual']), 'headers' => []];
+        $transport->queue[] = ['status' => 200, 'body' => '{"data":{"app":"shop","public_key":"ssh-ed25519 AAAA shop@cipi","fingerprint":"SHA256:new","provider":"github","token":true,"registered":false,"where":["GitHub: repository → Settings → Deploy keys → Add deploy key"],"regenerated":true,"manual":true,"forge_error":null,"previous_fingerprint":"SHA256:old","previous_removed":false,"repository_access":null,"repository_error":null}}', 'headers' => []];
+        $cipi = $this->client($transport);
+
+        try {
+            $cipi->apps()->regenerateDeployKey('shop');
+            $this->fail('Expected the forge refusal.');
+        } catch (ValidationException $exception) {
+            $this->assertTrue($exception->forgeRefused());
+            $this->assertSame('manual', $exception->hint());
+            $this->assertSame($refusal, $exception->getMessage());
+            $this->assertSame([], $exception->errors());
+        }
+
+        $key = $cipi->apps()->regenerateDeployKey('shop', manual: true)['data'];
+
+        $this->assertSame('{"manual":false}', $transport->calls[0]['body']);
+        $this->assertSame('{"manual":true}', $transport->calls[1]['body']);
+        $this->assertTrue($key['manual']);
+        $this->assertFalse($key['registered']);
+        $this->assertSame('SHA256:old', $key['previous_fingerprint']);
+        $this->assertNotSame([], $key['where']);
+    }
+
+    public function test_a_refusal_that_is_not_the_forges_is_not_taken_for_one(): void
+    {
+        $transport = new FakeTransport;
+        $transport->queue[] = ['status' => 422, 'body' => '{"error":"A deploy of \'shop\' is running","forge_refused":false,"hint":"manual"}', 'headers' => []];
+        $transport->queue[] = ['status' => 422, 'body' => '{"message":"The verbose field must not be greater than 3.","errors":{"verbose":["The verbose field must not be greater than 3."]}}', 'headers' => []];
+        $cipi = $this->client($transport);
+
+        try {
+            $cipi->apps()->regenerateDeployKey('shop');
+            $this->fail('Expected a validation exception.');
+        } catch (ValidationException $exception) {
+            $this->assertFalse($exception->forgeRefused());
+        }
+
+        try {
+            $cipi->deploys()->start('shop', verbose: 4);
+            $this->fail('Expected a validation exception.');
+        } catch (ValidationException $exception) {
+            $this->assertFalse($exception->forgeRefused());
+            $this->assertNull($exception->hint());
+            $this->assertSame(['verbose' => ['The verbose field must not be greater than 3.']], $exception->errors());
+        }
+        // The SDK does not pre-validate the verbosity: the panel owns the rule.
+        $this->assertSame('{"verbose":4}', $transport->calls[1]['body']);
+    }
+
+    public function test_a_server_with_no_database_server_says_so_and_the_plan_is_read(): void
+    {
+        $transport = new FakeTransport;
+        $transport->queue[] = ['status' => 200, 'body' => '{"data":{"default":null,"local":false,"engines":[{"engine":"mariadb","status":"not_installed","port":3306,"default":false,"server":"mariadb","label":"MariaDB"}]}}', 'headers' => []];
+        $transport->queue[] = ['status' => 200, 'body' => '{"data":{"engine":"mariadb","server":"mariadb","label":"MariaDB","default":true,"answers":true,"databases":["shop"],"registry":["shop"],"apps":[{"app":"shop","database":"local"},{"app":"ext","database":"rds"}],"apps_local":["shop"],"apps_elsewhere":["ext"],"switch":{"to":"mysql","label":"MySQL","possible":false},"remove":{"needs_force":true,"default_after":null,"engines_after":[]}}}', 'headers' => []];
+        $cipi = $this->client($transport);
+
+        $engines = $cipi->databases()->engines()['data'];
+        $plan = $cipi->databases()->uninstallPlan('mariadb')['data'];
+
+        $this->assertFalse($engines['local']);
+        $this->assertSame('https://panel.test/api/dbs/engines/mariadb/uninstall', $transport->calls[1]['url']);
+        $this->assertSame('GET', $transport->calls[1]['method']);
+        $this->assertSame(['shop'], $plan['apps_local']);
+        $this->assertTrue($plan['remove']['needs_force']);
+        $this->assertFalse($plan['switch']['possible']);
+        $this->assertNull($plan['remove']['default_after']);
+    }
+
     public function test_a_bad_environment_label_is_a_validation_error(): void
     {
         $transport = new FakeTransport;
@@ -997,6 +1070,19 @@ final class ClientTest extends TestCase
             'backups profile delete' => [fn (Cipi $c) => $c->backups()->deleteProfile('nightly'), 'DELETE', $base.'/backups/profiles/nightly', null],
             'backups profile enable' => [fn (Cipi $c) => $c->backups()->enableProfile('nightly'), 'POST', $base.'/backups/profiles/nightly/enable', null],
             'backups profile disable' => [fn (Cipi $c) => $c->backups()->disableProfile('nightly'), 'POST', $base.'/backups/profiles/nightly/disable', null],
+            'deploy key' => [fn (Cipi $c) => $c->apps()->deployKey('shop'), 'GET', $base.'/apps/shop/deploy-key', null],
+            'deploy key regenerate' => [fn (Cipi $c) => $c->apps()->regenerateDeployKey('shop'), 'POST', $base.'/apps/shop/deploy-key/regenerate', '{"manual":false}'],
+            'deploy key regenerate, by hand' => [fn (Cipi $c) => $c->apps()->regenerateDeployKey('shop', manual: true), 'POST', $base.'/apps/shop/deploy-key/regenerate', '{"manual":true}'],
+            'deploy' => [fn (Cipi $c) => $c->deploys()->start('shop'), 'POST', $base.'/apps/shop/deploy', null],
+            'deploy, verbose' => [fn (Cipi $c) => $c->deploys()->start('shop', verbose: 3), 'POST', $base.'/apps/shop/deploy', '{"verbose":3}'],
+            'deploy, verbose 0' => [fn (Cipi $c) => $c->deploys()->start('shop', 0), 'POST', $base.'/apps/shop/deploy', '{"verbose":0}'],
+            'rollback' => [fn (Cipi $c) => $c->deploys()->rollback('shop'), 'POST', $base.'/apps/shop/deploy/rollback', null],
+            'rollback, verbose' => [fn (Cipi $c) => $c->deploys()->rollback('shop', verbose: 1), 'POST', $base.'/apps/shop/deploy/rollback', '{"verbose":1}'],
+            'db engines' => [fn (Cipi $c) => $c->databases()->engines(), 'GET', $base.'/dbs/engines', null],
+            'db uninstall plan' => [fn (Cipi $c) => $c->databases()->uninstallPlan('mariadb'), 'GET', $base.'/dbs/engines/mariadb/uninstall', null],
+            'db uninstall, remove' => [fn (Cipi $c) => $c->databases()->uninstallEngine('mysql', 'remove'), 'POST', $base.'/dbs/engines/mysql/uninstall', '{"action":"remove"}'],
+            'db uninstall, remove, forced, no dump' => [fn (Cipi $c) => $c->databases()->uninstallEngine('pgsql', action: 'remove', force: true, noDump: true), 'POST', $base.'/dbs/engines/pgsql/uninstall', '{"action":"remove","force":true,"no_dump":true}'],
+            'db uninstall, switch' => [fn (Cipi $c) => $c->databases()->uninstallEngine('mariadb', action: 'switch'), 'POST', $base.'/dbs/engines/mariadb/uninstall', '{"action":"switch"}'],
             'raw request' => [fn (Cipi $c) => $c->request('GET', '/apps/shop'), 'GET', $base.'/apps/shop', null],
         ];
     }
