@@ -130,6 +130,8 @@ CIPI_ALLOW_HTTP=false</pre>
 <span class="nv">$cipi</span>-&gt;apps()-&gt;unsuspend(<span class="s">'shop'</span>);
 <span class="nv">$cipi</span>-&gt;apps()-&gt;fixPermissions(<span class="s">'shop'</span>);
 <span class="nv">$cipi</span>-&gt;apps()-&gt;recreateWebhook(<span class="s">'shop'</span>, rotateSecret: <span class="k">true</span>);
+<span class="nv">$cipi</span>-&gt;apps()-&gt;deployKey(<span class="s">'shop'</span>);
+<span class="nv">$cipi</span>-&gt;apps()-&gt;regenerateDeployKey(<span class="s">'shop'</span>, manual: <span class="k">false</span>);
 <span class="nv">$cipi</span>-&gt;apps()-&gt;delete(<span class="s">'shop'</span>);
 
 <span class="nv">$cipi</span>-&gt;limits()-&gt;get(<span class="s">'shop'</span>);
@@ -203,6 +205,7 @@ CIPI_ALLOW_HTTP=false</pre>
                             class="code-copy-btn" onclick="copyCode(this)">Copy</button></div>
                     <pre><span class="nv">$cipi</span>-&gt;wait(<span class="nv">$cipi</span>-&gt;deploys()-&gt;start(<span class="s">'shop'</span>));
 <span class="nv">$cipi</span>-&gt;deploys()-&gt;rollback(<span class="s">'shop'</span>);
+<span class="nv">$cipi</span>-&gt;deploys()-&gt;start(<span class="s">'shop'</span>, verbose: <span class="mi">3</span>); <span class="c">// cipi deploy shop -vvv</span>
 <span class="nv">$cipi</span>-&gt;deploys()-&gt;unlock(<span class="s">'shop'</span>);
 <span class="nv">$cipi</span>-&gt;deploys()-&gt;audit(<span class="s">'shop'</span>, days: <span class="mi">30</span>);
 
@@ -219,6 +222,8 @@ CIPI_ALLOW_HTTP=false</pre>
                     <pre><span class="nv">$cipi</span>-&gt;jobs()-&gt;get(<span class="s">'9f1c…'</span>);
 <span class="nv">$cipi</span>-&gt;jobs()-&gt;wait(<span class="nv">$job</span>, timeoutSeconds: <span class="mi">120</span>, intervalSeconds: <span class="mf">1.0</span>);</pre>
                 </div>
+                <p><code>verbose</code> is Deployer's verbosity, 1 to 3 (<code>-v</code>, <code>-vv</code>, <code>-vvv</code>), on <code>start()</code> and <code>rollback()</code>: the deploy log and the job's output then say each command as it runs, which shows what a deploy is waiting on. 0 or omitted deploys as before. Requires cipi/api 1.62.0+ and Cipi CLI 5.34.0+.</p>
+                <p><code>apps()-&gt;deployKey()</code> returns the key an app reads its repository with, whether Cipi <code>registered</code> it on the forge and <code>where</code> to add it by hand. <code>apps()-&gt;regenerateDeployKey()</code> makes a new one; both are synchronous. A forge that does not take the new key — a saved token that may not manage that repository's deploy keys — is a <code>ValidationException</code> whose <code>forgeRefused()</code> is true, and nothing changed: call again with <code>manual: true</code> to make the key without asking the forge, then add it by hand (the app's deploys fail until it is there). Requires cipi/api 1.62.0+ and Cipi CLI 5.34.0+.</p>
                 <p>Deploy config edits the structured Deployer options and regenerates <code>deploy.php</code>. It does not upload a raw PHP file. The audit call is synchronous and reads the hash-chained ledger (Cipi 5.4.0+).</p>
                 <p>A deploy can be watched while it runs, and the past ones read back:</p>
                 <div class="code-block">
@@ -367,6 +372,17 @@ CIPI_ALLOW_HTTP=false</pre>
 <span class="nv">$cipi</span>-&gt;databases()-&gt;cancelUpload(<span class="nv">$uploadId</span>);</pre>
                 </div>
                 <p>The panel deletes an uploaded dump when its restore job ends, or after a day. Links and uploads need the <code>dbs-manage</code> ability, cipi/api 1.39.0+ and Cipi CLI 5.9.0+; an older host returns 503.</p>
+                <p>A server whose apps read their database elsewhere (RDS, another host) does not need one of its own. The database server can be uninstalled, or MariaDB replaced with MySQL, after reading what that would do:</p>
+                <div class="code-block">
+                    <div class="code-block-header"><span class="code-block-lang">php</span><button
+                            class="code-copy-btn" onclick="copyCode(this)">Copy</button></div>
+                    <pre><span class="nv">$plan</span> = <span class="nv">$cipi</span>-&gt;databases()-&gt;uninstallPlan(<span class="s">'mariadb'</span>)[<span class="s">'data'</span>];
+<span class="nv">$plan</span>[<span class="s">'apps_local'</span>]; <span class="c">// apps whose .env still reads this server</span>
+
+<span class="nv">$cipi</span>-&gt;wait(<span class="nv">$cipi</span>-&gt;databases()-&gt;uninstallEngine(<span class="s">'mariadb'</span>, action: <span class="s">'remove'</span>, force: <span class="k">false</span>, noDump: <span class="k">false</span>));
+<span class="nv">$cipi</span>-&gt;wait(<span class="nv">$cipi</span>-&gt;databases()-&gt;uninstallEngine(<span class="s">'mariadb'</span>, action: <span class="s">'switch'</span>));</pre>
+                </div>
+                <p>The engine is <code>mariadb</code>, <code>mysql</code> or <code>pgsql</code>; for port 3306, the <code>server</code> that <code>engines()</code> names. <code>remove</code> keeps a last dump of every database (unless <code>noDump</code>), moves the data directory aside and leaves the command-line clients; it is refused, with nothing changed, while an app's <code>.env</code> still reads the server, unless <code>force</code>. <code>switch</code> converts no data and runs only on a server with no databases on port 3306 (<code>switch.possible</code> in the plan). <code>engines()</code> then says <code>local: false</code> when no database server is left on the machine. Ability <code>dbs-manage</code>, cipi/api 1.62.0+ and Cipi CLI 5.34.0+.</p>
                 <h3>Backups</h3>
                 <div class="code-block">
                     <div class="code-block-header"><span class="code-block-lang">php</span><button

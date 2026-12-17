@@ -112,6 +112,27 @@ final class JobsTest extends TestCase
         $this->assertSame(3, $result['applied']);
     }
 
+    public function test_a_database_server_is_uninstalled_as_a_job_with_its_result(): void
+    {
+        $transport = new FakeTransport;
+        $transport->queue = [
+            ['status' => 202, 'body' => '{"job_id":"job-6","status":"pending"}', 'headers' => []],
+            ['status' => 200, 'body' => '{"data":{"id":"job-6","type":"db-uninstall","status":"completed","exit_code":0,"result":{"engine":"mariadb","action":"removed","server":"mariadb","installed":false,"databases":["shop"],"dumps":"/var/backups/cipi-db-uninstall/mariadb-20261217120000","data_kept":"/var/lib/mysql.mariadb-removed-20261217120000","apps_local":[],"apps_elsewhere":["ext"],"default":null,"engines":[]}}}', 'headers' => []],
+        ];
+        $cipi = $this->client($transport);
+
+        $result = $cipi->wait($cipi->databases()->uninstallEngine('mariadb', action: 'remove', force: true), 2, 0.1)['data']['result'];
+
+        $this->assertSame('POST', $transport->calls[0]['method']);
+        $this->assertSame('https://panel.test/api/dbs/engines/mariadb/uninstall', $transport->calls[0]['url']);
+        $this->assertSame('{"action":"remove","force":true}', $transport->calls[0]['body']);
+        $this->assertSame('https://panel.test/api/jobs/job-6', $transport->calls[1]['url']);
+        $this->assertSame('removed', $result['action']);
+        $this->assertFalse($result['installed']);
+        $this->assertNull($result['default']);
+        $this->assertSame('/var/backups/cipi-db-uninstall/mariadb-20261217120000', $result['dumps']);
+    }
+
     public function test_a_blocked_yml_apply_fails_but_keeps_its_result(): void
     {
         $body = '{"data":{"id":"job-5","type":"app-yml-apply","status":"failed","exit_code":1,"output":"blocked","result":{"app":"shop","outcome":"blocked","applied":0,"failed":0,"failures":[],"blockers":["PHP 8.5 is not installed — run: cipi php install 8.5"],"errors":[]}}}';

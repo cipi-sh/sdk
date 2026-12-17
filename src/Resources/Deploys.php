@@ -7,19 +7,29 @@ namespace Cipi\Sdk\Resources;
 final class Deploys extends Resource
 {
     /**
+     * Queue a deploy. Returns a job (app-deploy).
+     *
+     * $verbose is Deployer's verbosity, 1 to 3 (cipi deploy -v, -vv, -vvv): the
+     * job's output and the deploy log then say each command as it runs, which
+     * is how a deploy that waits on something shows what. 0 or null deploys as
+     * before. Requires cipi/api ≥ 1.62.0 and Cipi CLI ≥ 5.34.0; anything else
+     * than 0 to 3 is a ValidationException.
+     *
      * @return array<string, mixed>
      */
-    public function start(string $app): array
+    public function start(string $app, ?int $verbose = null): array
     {
-        return $this->client->post($this->appPath($app).'/deploy');
+        return $this->client->post($this->appPath($app).'/deploy', $this->verbosity($verbose));
     }
 
     /**
+     * Queue a rollback to the previous release. $verbose as in start().
+     *
      * @return array<string, mixed>
      */
-    public function rollback(string $app): array
+    public function rollback(string $app, ?int $verbose = null): array
     {
-        return $this->client->post($this->appPath($app).'/deploy/rollback');
+        return $this->client->post($this->appPath($app).'/deploy/rollback', $this->verbosity($verbose));
     }
 
     /**
@@ -118,5 +128,13 @@ final class Deploys extends Resource
     public function last(): array
     {
         return $this->client->get('/deploys/last');
+    }
+
+    /**
+     * @return array<string, int>|null
+     */
+    private function verbosity(?int $verbose): ?array
+    {
+        return $verbose === null ? null : ['verbose' => $verbose];
     }
 }

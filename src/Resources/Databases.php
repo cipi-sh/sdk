@@ -10,10 +10,14 @@ use Cipi\Sdk\Exception\ConfigurationException;
 final class Databases extends Resource
 {
     /**
-     * {"data": {default, engines: [{engine, status, port, default, server, label}]}}.
+     * {"data": {default, local, engines: [{engine, status, port, default, server, label}]}}.
      * server and label (cipi/api 1.43+): the engine id stays "mariadb" where
      * `cipi db switch mysql` replaced MariaDB with MySQL on port 3306 (Cipi
-     * CLI 5.13+, on the server only); server is then "mysql", label "MySQL".
+     * CLI 5.13+); server is then "mysql", label "MySQL".
+     *
+     * local (cipi/api 1.62+, Cipi CLI 5.34+) is false when no database server
+     * is installed on the machine — the apps read theirs elsewhere, RDS for
+     * one. An older panel omits the key: read it as $data['local'] ?? true.
      *
      * @return array<string, mixed>
      */
@@ -30,6 +34,63 @@ final class Databases extends Resource
         return $this->client->post('/dbs/engines/install', [
             'engine' => $engine,
         ]);
+    }
+
+    /**
+     * What uninstalling a database server would do (cipi db uninstall --plan).
+     * Synchronous and read-only: {"data": {engine, server, label, default,
+     * answers, databases, registry, apps: [{app, database}], apps_local,
+     * apps_elsewhere, switch: {to, label, possible}|null, remove: {needs_force,
+     * default_after, engines_after}}}.
+     *
+     * $engine is mariadb, mysql or pgsql; for port 3306 send the server that
+     * runs (engines()'s server). switch is null for pgsql, and possible only
+     * on a server with no databases and no apps on port 3306: data is not
+     * converted. apps_local are the apps whose .env still reads this server —
+     * they stop working if it is removed, hence remove.needs_force.
+     * remove.default_after is the default engine afterwards, null when no
+     * database server is left on the machine. answers false: the server does
+     * not answer, its databases are unknown and a removal needs $noDump.
+     *
+     * Ability dbs-manage. Requires cipi/api ≥ 1.62.0 and Cipi CLI ≥ 5.34.0.
+     *
+     * @return array<string, mixed>
+     */
+    public function uninstallPlan(string $engine): array
+    {
+        return $this->client->get($this->enginePath($engine).'/uninstall');
+    }
+
+    /**
+     * Queue the removal of a database server, or its replacement (cipi db
+     * uninstall). Returns a job; read uninstallPlan() first.
+     *
+     * $action "remove" takes the server off the machine, for apps that read
+     * their database elsewhere: a last dump of every database is kept, the
+     * data directory is moved aside and not deleted, the command-line clients
+     * stay. The job's result: {engine, action: "removed", server, installed:
+     * false, databases, dumps, data_kept, apps_local, apps_elsewhere, default,
+     * engines}. It is refused, and nothing changes, when an app's .env still
+     * reads this server and $force is not set, when a dump fails, or when the
+     * server does not answer and $noDump is not set. $noDump keeps no dump.
+     *
+     * $action "switch" replaces MariaDB with MySQL on port 3306, or MySQL
+     * with MariaDB: {engine, action: "switched", from, server, installed:
+     * true}. Only on a server with no databases and no apps on that port;
+     * $force and $noDump are for "remove" alone.
+     *
+     * Ability dbs-manage. Requires cipi/api ≥ 1.62.0 and Cipi CLI ≥ 5.34.0.
+     *
+     * @param  'remove'|'switch'  $action
+     * @return array<string, mixed>
+     */
+    public function uninstallEngine(string $engine, string $action, bool $force = false, bool $noDump = false): array
+    {
+        return $this->client->post($this->enginePath($engine).'/uninstall', array_filter([
+            'action' => $action,
+            'force' => $force,
+            'no_dump' => $noDump,
+        ], static fn (mixed $value): bool => $value !== false));
     }
 
     /**
@@ -299,6 +360,11 @@ final class Databases extends Resource
     public function password(string $name, ?string $engine = null): array
     {
         return $this->client->post($this->databasePath($name).'/password', $this->engineBody($engine));
+    }
+
+    private function enginePath(string $engine): string
+    {
+        return '/dbs/engines/'.$this->client->segment($engine);
     }
 
     private function databasePath(string $name): string

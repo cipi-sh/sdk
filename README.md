@@ -114,9 +114,9 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `serverDomain()` | the server's own wildcard domain: show, set and remove (jobs), write the webhook endpoints again (API 1.53+, Cipi 5.24+) |
 | `webhooks()` | the Git webhook of an app, of every type: who answers a push, automatic deploys on / off, a new secret (API 1.53+, Cipi 5.24+) |
 | `previews()` | previews of a branch: list, create, keep, delete (API 1.53+, Cipi 5.24+) |
-| `deploys()` | deploy, rollback, unlock, live status, history, last run of every app, audit ledger |
+| `deploys()` | deploy, rollback — with Deployer's verbosity when asked (API 1.62+, Cipi 5.34+) —, unlock, live status, history, last run of every app, audit ledger |
 | `ssl()` | install a certificate (HTTP-01 or Cloudflare DNS-01), force HTTPS, DNS accounts; a certificate of your own: show, install, remove (API 1.54+, Cipi 5.25+); the CAs of your own the server trusts and the ACME CA new certificates come from (API 1.61+, Cipi 5.33+) |
-| `databases()` | engines, create, link to an app, backup, restore from the server or from a local dump, password |
+| `databases()` | engines, create, link to an app, backup, restore from the server or from a local dump, password; uninstall a database server or replace it, after its plan (API 1.62+, Cipi 5.34+) |
 | `backups()` | backup status, the setup on the server, S3 buckets and SFTP servers on a par, profiles, runs, run now, verify, the encryption key, the retention |
 | `php()`, `ssh()`, `services()`, `smtp()` | PHP versions, cipi user keys, services, SMTP |
 | `health()`, `search()` | HTTP healthchecks, Meilisearch / Scout |
@@ -671,6 +671,30 @@ $status['checks'];               // [{level: crit|warn|info, check, message}]
 
 `shared_dirs` takes directories inside the repository (at most 10; not the code itself, `vendor` or `node_modules`) for every type deployed in releases; a custom app is a `ValidationException`. It applies at the next deploy, and a directory taken off the list keeps its files in `shared/`. `switch` is for an app with a server of its own; `recreate` is for one that cannot run twice — an SQLite file, a lock, a fixed port — and the site answers 502 for the seconds in between. `list()` and `get()` say both. `clone()` takes `domain`, `name`, `branch` (Laravel apps), `env` and `with_db`; Node, Laravel Rust, Laravel Go, WordPress and Symfony apps are copied as a preview (`previews()->create()`). `status()` needs `apps-view` or `health-view`. All of it needs cipi/api 1.55.0+ and Cipi CLI 5.26.0+ (cloning a Laravel app works on older ones); deploy `history()` and `last()` then also carry each live release's `commit` and its `subject`.
 
+### The deploy key of an app
+
+```php
+use Cipi\Sdk\Exception\ValidationException;
+
+$key = $cipi->apps()->deployKey('shop')['data'];
+$key['public_key'];    // ssh-ed25519 AAAA… shop@cipi
+$key['registered'];    // true: Cipi put it on the repository with the saved token
+$key['where'];         // where to add it by hand, [] for a public repository
+
+try {
+    $key = $cipi->apps()->regenerateDeployKey('shop')['data'];
+} catch (ValidationException $e) {
+    if (! $e->forgeRefused()) {
+        throw $e;
+    }
+    // The forge did not take the new key ($e->getMessage() says why): nothing changed.
+    // Make the key without asking the forge, then add $key['public_key'] where $key['where'] says.
+    $key = $cipi->apps()->regenerateDeployKey('shop', manual: true)['data'];
+}
+```
+
+Both are synchronous. `deployKey()` says the key, its `fingerprint`, the `repository` and `branch`, the forge (`provider`, `provider_label`), whether a `token` for it is saved on the server, whether the key is `registered` there, and whether one is `needed` at all (not for a public repository). `regenerateDeployKey()` adds `previous_fingerprint`, `previous_removed`, `repository_access` (`ok`, `nobranch`, `denied`, or `null` when the key was not put on the forge) and `repository_error`. With a token, the new key is put on the repository before the old one is dropped; a forge that refuses — a token that may not manage that repository's deploy keys answers 404 — is a `ValidationException` whose `forgeRefused()` is true and whose `hint()` is `manual`, and the app keeps reading the repository with its key. `manual: true` does not ask the forge: the key is made, `registered` is false, and the app's deploys fail until the key is added by hand. A regeneration is refused while a deploy of the app is running. `deployKey()` needs `apps-view` or `deploy-manage`, `regenerateDeployKey()` needs `deploy-manage`; both need cipi/api 1.62.0+ and Cipi CLI 5.34.0+.
+
 ### Deploy status and history
 
 ```php
@@ -683,6 +707,17 @@ $cipi->deploys()->last(); // the last run of every app, null for one never deplo
 ```
 
 All three are synchronous. `status()` needs the `deploy-manage` ability, cipi/api 1.37.0+ and Cipi CLI 5.8.4+; `tail` is 0 to 500 lines. With Cipi CLI 5.13+ it also returns `paused_commit`: the commit whose automatic deploy failed, which the webhook does not deploy again (the next push does). `unlock()` removes a stuck lock and resumes it; so does a deploy that succeeds. `history()` and `last()` need `apps-view` or `deploy-manage`, cipi/api 1.39.0+ and Cipi CLI 5.9.0+; `limit` is 1 to 500, 30 when omitted.
+
+A deploy that waits on something says what with Deployer's verbosity (cipi/api 1.62.0+ and Cipi CLI 5.34.0+):
+
+```php
+$job = $cipi->deploys()->start('shop', verbose: 3);   // cipi deploy shop -vvv
+$cipi->deploys()->rollback('shop', verbose: 1);       // -v
+
+$cipi->deploys()->status('shop', tail: 200)['data']['tail'];   // each command, while it runs
+```
+
+`verbose` is 1, 2 or 3 (`-v`, `-vv`, `-vvv`); 0 or omitted deploys as before. The lines are in the deploy log and in the job's output like every other one. Anything else is a `ValidationException`.
 
 ### Node runtimes
 
@@ -808,6 +843,34 @@ The panel deletes an uploaded dump when its restore job ends, or after a day. `r
 
 `engines()` lists each engine with `engine`, `status`, `port` and `default`. With cipi/api 1.43+ it also says `server` and `label`: on a server where `cipi db switch mysql` replaced MariaDB with MySQL (Cipi CLI 5.13+, an explicit step on the server only, on a server without databases), the engine id stays `mariadb` and `server` is `mysql`. Everything that takes an engine keeps taking `mariadb`.
 
+### Databases: uninstall a server, or replace it
+
+A server whose apps read their database elsewhere — RDS, another host — does not need one of its own (cipi/api 1.62.0+ and Cipi CLI 5.34.0+, ability `dbs-manage`):
+
+```php
+$engines = $cipi->databases()->engines()['data'];
+$engines['local'] ?? true;                     // false: no database server on this machine
+$server = $engines['engines'][0]['server'];    // mariadb or mysql on port 3306
+
+$plan = $cipi->databases()->uninstallPlan($server)['data'];
+$plan['databases'];              // what a last dump would be kept of
+$plan['apps_local'];             // apps whose .env still reads this server: they stop working
+$plan['remove']['needs_force'];  // true while there is one
+$plan['switch'];                 // {to: mysql, label, possible} — null for pgsql
+
+// Take it off the machine…
+$job = $cipi->databases()->uninstallEngine($server, action: 'remove', force: $plan['remove']['needs_force']);
+$result = $cipi->wait($job)['data']['result'];
+$result['dumps'];       // /var/backups/cipi-db-uninstall/mariadb-…
+$result['data_kept'];   // the data directory, moved aside
+$result['default'];     // the default engine now, null when none is left
+
+// …or replace MariaDB with MySQL (or back), on a server with no databases on port 3306.
+$cipi->wait($cipi->databases()->uninstallEngine('mariadb', action: 'switch'));
+```
+
+`uninstallPlan()` is synchronous and changes nothing; `uninstallEngine()` is a job. The engine is `mariadb`, `mysql` or `pgsql` — for port 3306, the `server` that `engines()` names. `remove` keeps a last dump of every database, moves the data directory aside without deleting it and leaves the command-line clients; the default engine moves to the other one when it is installed. It is refused, with nothing changed, when an app's `.env` still reads the server and `force` is not set, when a dump fails, when a dump or a backup is running, or when the server does not answer (`answers` false in the plan) and `noDump` is not set. `noDump: true` keeps no dump. `switch` converts no data, so it runs only where `switch.possible` is true; `force` and `noDump` are for `remove` alone. The SDK asks nothing before it sends the call: reading the plan and asking the person is the caller's part. A removal with large databases can outlast the 300 seconds `wait()` gives a job — pass `timeoutSeconds`.
+
 ### Backups
 
 ```php
@@ -888,7 +951,7 @@ Failed HTTP responses throw `Cipi\Sdk\Exception\CipiException` (or a subclass):
 | 403 | `AuthorizationException` |
 | 404 | `NotFoundException` |
 | 409 | `ConflictException` |
-| 422 | `ValidationException` (`errors()` when Laravel returned a bag) |
+| 422 | `ValidationException` (`errors()` when Laravel returned a bag; `forgeRefused()` and `hint()` when a forge did not take a deploy key) |
 | 429 | `RateLimitException` |
 | 5xx | `ServerException` |
 
