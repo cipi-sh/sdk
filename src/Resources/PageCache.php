@@ -100,6 +100,27 @@ final class PageCache extends Resource
     }
 
     /**
+     * Set the cookies of its own that keep a request out of the app's cache —
+     * the whole list (API 1.63+, Cipi 5.35+). Cipi knows the cookies of a
+     * login and of a session; it cannot know every plugin's. A currency or a
+     * language chosen through a cookie makes another page: a visitor who sends
+     * one of these reaches PHP, and what PHP answers is not kept; the others
+     * keep the cached page. Cipi's own rules always stay.
+     *
+     * A name is letters, digits, `_` and `-`, with a `*` at its end for every
+     * name that starts so (`pll_*`); twenty at most. `[]` names none. Works
+     * with the cache off too. A name that is not one is a ValidationException
+     * (422), and nothing changes. Ability: `nginx-manage`.
+     *
+     * @param  list<string>  $names
+     * @return array<string, mixed>
+     */
+    public function cookies(string $app, array $names): array
+    {
+        return $this->client->put($this->appPath($app).'/cache/cookies', ['cookies' => array_values($names)]);
+    }
+
+    /**
      * Turn the cache off; the cached pages are deleted. Ability: `nginx-manage`.
      *
      * @return array<string, mixed>

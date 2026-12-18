@@ -34,6 +34,7 @@ use Cipi\Sdk\Resources\ObjectCache;
 use Cipi\Sdk\Resources\Octane;
 use Cipi\Sdk\Resources\Packages;
 use Cipi\Sdk\Resources\PageCache;
+use Cipi\Sdk\Resources\PhpIni;
 use Cipi\Sdk\Resources\PhpVersions;
 use Cipi\Sdk\Resources\Previews;
 use Cipi\Sdk\Resources\Protocols;
@@ -91,6 +92,12 @@ final class Cipi
     public function disableFunctions(): DisableFunctions
     {
         return new DisableFunctions($this->client);
+    }
+
+    /** The PHP settings (php.ini) of the server and of each app (API 1.63+, Cipi 5.35+). */
+    public function phpIni(): PhpIni
+    {
+        return new PhpIni($this->client);
     }
 
     /** What an app's release is made of: CycloneDX, SPDX or a summary (API 1.57+, Cipi 5.29.0+). */

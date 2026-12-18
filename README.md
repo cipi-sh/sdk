@@ -95,6 +95,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `apps()` | list, get, create, update, delete, suspend, unsuspend, fix permissions, recreate webhook; clone (a custom app too) and status — scheduler, processes, database and Valkey sizes, checks on the `.env` (API 1.55+, Cipi 5.26+) |
 | `limits()` | FPM, memory, workers, and the soft disk limit |
 | `disableFunctions()` | PHP functions disabled for one app, in its PHP-FPM pool: list, add (API 1.56+, Cipi 5.28.1+); taking one off is the server's shell |
+| `phpIni()` | the PHP settings (php.ini) of the server and of each app: `server()`, `app()`, `keys()`, `setServer()`, `setApp()`, `unsetServer()`, `unsetApp()` — memory and upload limits, timeouts, error display, OPcache (API 1.63+, Cipi 5.35+) |
 | `sbom()` | What an app's release is made of — Composer, Cargo, Go, npm, WordPress: `cyclonedx()` (CycloneDX 1.6), `spdx()` (SPDX 2.3), `summary()`; a past release, dev dependencies (API 1.57+, Cipi 5.29.0+) |
 | `auditLog()` | Who changed what: the panel API's audit trail — what was changed, read or refused, by which token, from where — and, API 1.58+ with Cipi 5.30.0+, the server's ledger of changes made over SSH, by cron and timers (`server()`); `verify()` of the hash chains (ability `audit-view`) |
 | `aws()` | SES mail and S3 storage for an app on EC2: the server's state and the IAM policies to create, `install()`; an app's identity (DKIM records, sandbox), bucket and `doctor()`; mail and storage on and off, `sync()` of existing files, `rotateKey()` (API 1.58+, Cipi 5.30.0+); its database on RDS, cache on ElastiCache, jobs on SQS, and the server's `instances()` (API 1.60+, Cipi 5.32.0+); deleting is the server's shell |
@@ -121,7 +122,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `php()`, `ssh()`, `services()`, `smtp()` | PHP versions, cipi user keys, services, SMTP |
 | `health()`, `search()` | HTTP healthchecks, Meilisearch / Scout |
 | `nginx()` | an app's own nginx directives: show, replace, remove (API 1.44+, Cipi 5.14+; a subset of nginx's language from the API) |
-| `cache()` | the nginx page cache of an app: status, on / off with ttl and size, on disk or in memory (API 1.50+, Cipi 5.20+), the paths it never caches, empty it; every app's (API 1.47+, Cipi 5.17+) |
+| `cache()` | the nginx page cache of an app: status, on / off with ttl and size, on disk or in memory (API 1.50+, Cipi 5.20+), the paths it never caches, the cookies of its own that keep a request out of it (API 1.63+, Cipi 5.35+), empty it; every app's (API 1.47+, Cipi 5.17+) |
 | `objectCache()` | the WordPress object cache of an app: a Valkey of its own and its lines in wp-config.php — status, on with its memory, off, empty it (API 1.50+, Cipi 5.20+) |
 | `octane()` | the PHP of an Octane app: show, put it on a version by its number, restart; FrankenPHP builds and their upgrade (API 1.47+, Cipi 5.17+) |
 | `valkey()` | Valkey per app: who is on the shared instance, give an app its own, move it back, restart, empty the shared one (API 1.47+, Cipi 5.17+) |
@@ -350,6 +351,22 @@ $yaml = $sls->eject('shop')['data']['yaml'];           // serverless.yml for pla
 Every change is a job. `enablePrimary()` with `routesVps: []` sends nothing back to the server, left null keeps what is set; settings left null keep their value. `disable()` is refused while cut over. A `ConflictException` means AWS or Lambda is not set up, or Lambda is off for the app. Nothing in the SDK runs artisan on Lambda or removes Lambda from the server: that is `sudo cipi serverless run|uninstall` at the server's shell.
 
 `disableFunctions()->add('shop', ['exec', 'shell_exec'])` is an async job too: it restarts the PHP-FPM of the app's PHP version. Nothing in the SDK takes a function off the list — that is `sudo cipi ini disable remove <function> --app=<app>` on the server.
+
+### PHP settings (php.ini)
+
+```php
+$cipi->phpIni()->server();                 // every setting: value, source, set
+$cipi->phpIni()->app('shop');              // the same for an app, with server_value — what it follows without a value of its own
+$cipi->phpIni()->keys();                   // what can be set, and what cannot with why
+
+$job = $cipi->phpIni()->setServer(['upload_max_filesize' => '64M', 'max_input_vars' => 5000]);
+$job = $cipi->phpIni()->setApp('shop', ['memory_limit' => '512M', 'display_errors' => false]);
+$job = $cipi->phpIni()->unsetApp('shop', ['memory_limit']);   // it follows the server again
+```
+
+A server-wide value is written for every PHP installed, FPM and CLI: web requests, queue workers, artisan and cron alike. An app's goes in its PHP-FPM pool. Writing is an async job — it restarts PHP-FPM, once for all the values of a call — and every pair is checked before any is written: one that is refused changes nothing. `post_max_size` and `memory_limit` are raised with an upload size they would cap, and the job's result says so (`raised`).
+
+Only the settings `keys()` lists as `settable` can be written. `open_basedir`, `disable_functions`, `auto_prepend_file`, `extension` and the like are a `ValidationException`. Nothing in the SDK resets everything at once — that is `sudo cipi ini reset` on the server.
 
 `limits()->update()` is an async job. Pass `disk_limit_gb: null` to clear the soft limit. DNS-01 and the disk limit need Cipi CLI 5.5.0+. `disk()` needs CLI 5.5.2 (older hosts return 503). `ssl()->setDnsAccount()` is synchronous, so the Cloudflare token is not queued, and the panel never returns it.
 
@@ -582,6 +599,7 @@ $cipi->cache()->enable('blog');                          // pages kept 10m, 256m
 $cipi->cache()->enable('blog', ttl: '1h', size: '1g');   // or change it when it is on already
 $cipi->cache()->show('blog')['data'];                    // enabled, ttl, files, bytes, clear_command, …
 $cipi->cache()->exclude('blog', ['/cart*', '/feed']);    // its own paths never cached — the whole list; [] for none
+$cipi->cache()->cookies('blog', ['wmc_current_currency', 'pll_*']);   // cookies that change the page: who sends one reaches PHP — the whole list; [] for none
 $cipi->cache()->clear('blog')['data']['cleared'];        // pages deleted
 $cipi->cache()->purge('blog', ['/blog/hello/', '/blog/*'])['data']['purged'];   // some pages only (API 1.48+)
 $cipi->cache()->enable('blog', storage: 'memory');       // a tmpfs of its own (API 1.50+): for a slow or shared disk
