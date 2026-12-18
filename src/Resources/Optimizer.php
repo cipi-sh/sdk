@@ -10,7 +10,7 @@ namespace Cipi\Sdk\Resources;
  * with a memory per language, and performance (WebP/AVIF, critical CSS, scripts
  * deferred).
  *
- * The rules are one JSON document — `redirects`, `pages`, `translations`,
+ * The rules are one JSON document — `rules` (the pages), `redirects`, `translations`,
  * `performance` — that lives in the app's home (`optimizer.json`). `apply()`
  * with rules writes and applies them; without, applies the file as it is.
  * `preview()` tries rules on a page before they are applied; every apply is a

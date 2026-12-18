@@ -487,7 +487,7 @@ A password or a key's secret is in the answer that made it, once: keep it then. 
 ```php
 // The Optimizer: try rules on a page, then apply them. Every apply is a version.
 $rules = $cipi->optimizer()->rules('shop')['data'];
-$rules['pages'][] = ['id' => 'home-title', 'match' => '/', 'set' => ['title' => 'Shop — free delivery', 'meta.description' => 'Delivered in 24 hours.']];
+$rules['rules'][] = ['id' => 'home-title', 'match' => '/', 'set' => ['title' => 'Shop — free delivery', 'meta.description' => 'Delivered in 24 hours.']];
 $cipi->optimizer()->preview('shop', '/', $rules);        // before and after, nothing applied
 $cipi->wait($cipi->optimizer()->apply('shop', $rules)['job_id']);
 $cipi->optimizer()->rollback('shop');                    // back to the version before
