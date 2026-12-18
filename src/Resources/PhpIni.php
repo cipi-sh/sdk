@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Cipi\Sdk\Resources;
 
 /**
- * The PHP settings (php.ini) of the server and of each app (API 1.63+, Cipi 5.35+).
+ * The PHP settings (php.ini) of the server and of each app (API 1.63+, Cipi 6.0+).
  *
  * PHP reads its settings from several places; Cipi writes two of them: a file
  * of its own for every PHP of the server (FPM and CLI — web requests, queue
