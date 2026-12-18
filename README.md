@@ -436,7 +436,7 @@ $cipi->wait($cipi->balancers()->ssl('shoplb', 'on')['job_id']);
 // One backend at a time: out, deploy, back.
 foreach (['10.0.0.11', '10.0.0.12'] as $backend) {
     $cipi->wait($cipi->balancers()->drain('shoplb', $backend)['job_id']);
-    // … deploy on that server (its own panel: Cipi::connect(…)->deploys()->deploy('shop')) …
+    // … deploy on that server (its own panel: Cipi::connect(…)->deploys()->start('shop')) …
     $cipi->wait($cipi->balancers()->undrain('shoplb', $backend)['job_id']);
 }
 
