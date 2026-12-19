@@ -224,7 +224,10 @@ final class Backups extends Resource
      * starting with a letter. destinations is required: "local", "s3", or the
      * name of a destination created on the server.
      *
-     * scope is all, files or db. apps, databases, exclude_databases and
+     * scope is all, files or db — or storage (cipi/api 1.63+, Cipi 6.0.0+):
+     * the buckets of Cipi Storage alone. buckets (same versions) are the
+     * buckets a profile keeps: names or globs, "*" for every one, none until
+     * named; each is archived with its settings. apps, databases, exclude_databases and
      * exclude_tables are lists of names or globs (* ? [ ]). exclude_paths
      * (cipi/api 1.43+, Cipi CLI 5.13+) leaves paths out of the app archives:
      * tar patterns relative to the app (storage/app/uploads, *.mp4),
@@ -246,6 +249,7 @@ final class Backups extends Resource
      *     exclude_databases?: list<string>|string|null,
      *     exclude_tables?: list<string>|string|null,
      *     exclude_paths?: list<string>|string|null,
+     *     buckets?: list<string>|string|null,
      *     every?: string|null,
      *     cron?: string|null,
      *     keep?: int|null,
@@ -262,7 +266,7 @@ final class Backups extends Resource
 
     /**
      * Change a profile: only the fields sent change (see createProfile()).
-     * An empty list for exclude_databases, exclude_tables or exclude_paths clears it. The
+     * An empty list for exclude_databases, exclude_tables, exclude_paths or buckets clears it. The
      * panel answers 422 when nothing would change. Synchronous.
      *
      * @param  array<string, mixed>  $attributes
