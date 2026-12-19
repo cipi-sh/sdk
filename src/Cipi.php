@@ -5,26 +5,32 @@ declare(strict_types=1);
 namespace Cipi\Sdk;
 
 use Cipi\Sdk\Resources\Aliases;
+use Cipi\Sdk\Resources\Analytics;
 use Cipi\Sdk\Resources\Apps;
 use Cipi\Sdk\Resources\Artisan;
 use Cipi\Sdk\Resources\AuditLog;
 use Cipi\Sdk\Resources\AuthJson;
-use Cipi\Sdk\Resources\Bans;
 use Cipi\Sdk\Resources\Aws;
 use Cipi\Sdk\Resources\Backups;
+use Cipi\Sdk\Resources\Balancers;
+use Cipi\Sdk\Resources\Bans;
 use Cipi\Sdk\Resources\BasicAuth;
 use Cipi\Sdk\Resources\Databases;
 use Cipi\Sdk\Resources\DeployConfig;
 use Cipi\Sdk\Resources\Deploys;
+use Cipi\Sdk\Resources\DisableFunctions;
 use Cipi\Sdk\Resources\Disk;
+use Cipi\Sdk\Resources\Docker;
+use Cipi\Sdk\Resources\Encryption;
 use Cipi\Sdk\Resources\Env;
 use Cipi\Sdk\Resources\Go;
 use Cipi\Sdk\Resources\Health;
 use Cipi\Sdk\Resources\IpWhitelist;
 use Cipi\Sdk\Resources\Jobs;
-use Cipi\Sdk\Resources\DisableFunctions;
 use Cipi\Sdk\Resources\Limits;
+use Cipi\Sdk\Resources\LogForwarding;
 use Cipi\Sdk\Resources\Logs;
+use Cipi\Sdk\Resources\Mailer;
 use Cipi\Sdk\Resources\Metrics;
 use Cipi\Sdk\Resources\Monitor;
 use Cipi\Sdk\Resources\Nginx;
@@ -32,28 +38,41 @@ use Cipi\Sdk\Resources\NodeApps;
 use Cipi\Sdk\Resources\Notifications;
 use Cipi\Sdk\Resources\ObjectCache;
 use Cipi\Sdk\Resources\Octane;
+use Cipi\Sdk\Resources\Optimizer;
 use Cipi\Sdk\Resources\Packages;
 use Cipi\Sdk\Resources\PageCache;
+use Cipi\Sdk\Resources\PhpIni;
 use Cipi\Sdk\Resources\PhpVersions;
+use Cipi\Sdk\Resources\PointInTime;
 use Cipi\Sdk\Resources\Previews;
 use Cipi\Sdk\Resources\Protocols;
 use Cipi\Sdk\Resources\Proxies;
+use Cipi\Sdk\Resources\RealIp;
 use Cipi\Sdk\Resources\Redirects;
 use Cipi\Sdk\Resources\Run;
-use Cipi\Sdk\Resources\Sbom;
 use Cipi\Sdk\Resources\Rust;
+use Cipi\Sdk\Resources\Sbom;
 use Cipi\Sdk\Resources\Search;
+use Cipi\Sdk\Resources\SecurityScanner;
 use Cipi\Sdk\Resources\Server;
 use Cipi\Sdk\Resources\ServerDomain;
 use Cipi\Sdk\Resources\Serverless;
 use Cipi\Sdk\Resources\Services;
+use Cipi\Sdk\Resources\Shield;
+use Cipi\Sdk\Resources\SlowQueries;
 use Cipi\Sdk\Resources\Smtp;
 use Cipi\Sdk\Resources\SshKeys;
+use Cipi\Sdk\Resources\SshPort;
 use Cipi\Sdk\Resources\Ssl;
+use Cipi\Sdk\Resources\Storage;
+use Cipi\Sdk\Resources\Swap;
 use Cipi\Sdk\Resources\Sync;
+use Cipi\Sdk\Resources\Traffic;
 use Cipi\Sdk\Resources\Updates;
 use Cipi\Sdk\Resources\Valkey;
+use Cipi\Sdk\Resources\Waf;
 use Cipi\Sdk\Resources\Webhooks;
+use Cipi\Sdk\Resources\Wordpress;
 use Cipi\Sdk\Resources\Www;
 use Cipi\Sdk\Resources\Yml;
 use Cipi\Sdk\Resources\ZeroTrust;
@@ -93,10 +112,124 @@ final class Cipi
         return new DisableFunctions($this->client);
     }
 
+    /** The PHP settings (php.ini) of the server and of each app (API 1.63+, Cipi 6.0+). */
+    public function phpIni(): PhpIni
+    {
+        return new PhpIni($this->client);
+    }
+
     /** What an app's release is made of: CycloneDX, SPDX or a summary (API 1.57+, Cipi 5.29.0+). */
     public function sbom(): Sbom
     {
         return new Sbom($this->client);
+    }
+
+    /** Shield per app: rate limits, IP rules, blocked paths, refused bots, the WAF (API 1.63+, Cipi 6.0+). */
+    public function shield(): Shield
+    {
+        return new Shield($this->client);
+    }
+
+    /** The WAF engine of the server (Coraza): state, install, upgrade, what happens when it fails (API 1.63+, Cipi 6.0+). */
+    public function waf(): Waf
+    {
+        return new Waf($this->client);
+    }
+
+    /** The Security Scanner per app: scans, reports, a register of issues, errors from the logs (API 1.63+, Cipi 6.0+). */
+    public function securityScanner(): SecurityScanner
+    {
+        return new SecurityScanner($this->client);
+    }
+
+    /** Balancers: one name, several servers behind it — HTTP and TCP (API 1.63+, Cipi 6.0+). */
+    public function balancers(): Balancers
+    {
+        return new Balancers($this->client);
+    }
+
+    /** Cipi Optimizer: change what an app answers, inside nginx — redirects, pages, translations, performance (API 1.63+, Cipi 6.0+). */
+    public function optimizer(): Optimizer
+    {
+        return new Optimizer($this->client);
+    }
+
+    /** Traffic per app, from nginx's own log: requests, statuses, bytes, the slowest paths (API 1.63+, Cipi 6.0+). */
+    public function traffic(): Traffic
+    {
+        return new Traffic($this->client);
+    }
+
+    /** Analytics per app: requests, visitors new and returning, countries, addresses — kept up to 24 months (API 1.63+, Cipi 6.0+). */
+    public function analytics(): Analytics
+    {
+        return new Analytics($this->client);
+    }
+
+    /** The server's swap: size, on or off, swappiness (API 1.63+, Cipi 6.0+). */
+    public function swap(): Swap
+    {
+        return new Swap($this->client);
+    }
+
+    /** Point-in-time recovery of a database: back to any second, always into a new database (API 1.63+, Cipi 6.0+). */
+    public function pitr(): PointInTime
+    {
+        return new PointInTime($this->client);
+    }
+
+    /** The slow query log of the database server, and its digest by query (API 1.63+, Cipi 6.0+). */
+    public function slowQueries(): SlowQueries
+    {
+        return new SlowQueries($this->client);
+    }
+
+    /** WordPress per app: updates with a snapshot, rollback, a link into wp-admin (API 1.63+, Cipi 6.0+). */
+    public function wordpress(): Wordpress
+    {
+        return new Wordpress($this->client);
+    }
+
+    /** Auxiliary services with Docker, from presets, published on 127.0.0.1 only (API 1.63+, Cipi 6.0+). */
+    public function docker(): Docker
+    {
+        return new Docker($this->client);
+    }
+
+    /** Cipi Mailer: an SMTP service to send mail through, for any number of domains (API 1.63+, Cipi 6.0+). */
+    public function mailer(): Mailer
+    {
+        return new Mailer($this->client);
+    }
+
+    /** Cipi Storage: S3 object storage beside the apps, shared between them (API 1.63+, Cipi 6.0+). */
+    public function storage(): Storage
+    {
+        return new Storage($this->client);
+    }
+
+    /** Encryption at rest: its state (read-only — a disk's key is the server's shell) (API 1.63+, Cipi 6.0+). */
+    public function encryption(): Encryption
+    {
+        return new Encryption($this->client);
+    }
+
+    /** The SSH port, moved in two steps so a mistake cannot lock the server out (API 1.63+, Cipi 6.0+). */
+    public function sshPort(): SshPort
+    {
+        return new SshPort($this->client);
+    }
+
+    /** The visitor's real address behind a proxy, a CDN, a tunnel or a load balancer (API 1.63+, Cipi 6.0+). */
+    public function realIp(): RealIp
+    {
+        return new RealIp($this->client);
+    }
+
+    /** Log forwarding to a syslog server: its state and a test line (set at the server's shell) (API 1.63+, Cipi 6.0+). */
+    public function logForwarding(): LogForwarding
+    {
+        return new LogForwarding($this->client);
     }
 
     /** The audit trail of the panel API, and its hash chain (API 1.57+, ability audit-view). */

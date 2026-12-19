@@ -95,6 +95,25 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `apps()` | list, get, create, update, delete, suspend, unsuspend, fix permissions, recreate webhook; clone (a custom app too) and status — scheduler, processes, database and Valkey sizes, checks on the `.env` (API 1.55+, Cipi 5.26+) |
 | `limits()` | FPM, memory, workers, and the soft disk limit |
 | `disableFunctions()` | PHP functions disabled for one app, in its PHP-FPM pool: list, add (API 1.56+, Cipi 5.28.1+); taking one off is the server's shell |
+| `phpIni()` | the PHP settings (php.ini) of the server and of each app: `server()`, `app()`, `keys()`, `setServer()`, `setApp()`, `unsetServer()`, `unsetApp()` — memory and upload limits, timeouts, error display, OPcache (API 1.63+, Cipi 6.0+) |
+| `shield()` | shield per app: rate limits, IP rules, blocked paths, refused bots, the WAF: `all()`, `get()`, `apply()`, `harden()`, `off()`, `wafEvents()`, `wafTop()`, `wafTest()` (API 1.63+, Cipi 6.0+) |
+| `waf()` | the WAF engine of the server (Coraza): state, install, upgrade, what happens when it fails: `status()`, `install()`, `upgrade()`, `restart()`, `failure()` (API 1.63+, Cipi 6.0+) |
+| `securityScanner()` | the Security Scanner per app: scans, reports, a register of issues, errors from the logs: `all()`, `status()`, `enable()`, `set()`, `disable()`, `scan()`, `issues()`, `markIssue()`, `reports()`, `report()`, `latestReport()`, `reportPage()`, `errors()`, `tools()`, `installTools()`, `updateTools()`, `setWpscanToken()`, `clearWpscanToken()` (API 1.63+, Cipi 6.0+) |
+| `balancers()` | balancers: one name, several servers behind it — HTTP and TCP: `all()`, `get()`, `create()`, `apply()`, `drain()`, `undrain()`, `maintenance()`, `domain()`, `ssl()`, `stats()`, `check()`, `delete()` (API 1.63+, Cipi 6.0+) |
+| `optimizer()` | cipi Optimizer: change what an app answers, inside nginx — redirects, pages, translations, performance: `all()`, `engine()`, `installEngine()`, `status()`, `rules()`, `init()`, `apply()`, `setEnabled()`, `preview()`, `versions()`, `rollback()`, `translations()`, `setTranslations()`, `missing()`, `clearMissing()`, `images()` (API 1.63+, Cipi 6.0+) |
+| `traffic()` | traffic per app, from nginx's own log: requests, statuses, bytes, the slowest paths: `all()`, `app()`, `timing()`, `setTiming()` (API 1.63+, Cipi 6.0+) |
+| `analytics()` | analytics per app: requests, visitors new and returning, countries, addresses — kept up to 24 months: `all()`, `get()`, `enable()`, `set()`, `disable()`, `purge()`, `geo()`, `updateGeo()` (API 1.63+, Cipi 6.0+) |
+| `swap()` | the server's swap: size, on or off, swappiness: `get()`, `resize()`, `setEnabled()`, `swappiness()` (API 1.63+, Cipi 6.0+) |
+| `pitr()` | point-in-time recovery of a database: back to any second, always into a new database: `status()`, `enable()`, `disable()`, `base()`, `points()`, `recover()` (API 1.63+, Cipi 6.0+) |
+| `slowQueries()` | the slow query log of the database server, and its digest by query: `status()`, `enable()`, `disable()`, `digest()`, `clear()` (API 1.63+, Cipi 6.0+) |
+| `wordpress()` | wordPress per app: updates with a snapshot, rollback, a link into wp-admin: `all()`, `status()`, `update()`, `updateDatabase()`, `snapshots()`, `rollback()`, `login()` (API 1.63+, Cipi 6.0+) |
+| `docker()` | auxiliary services with Docker, from presets, published on 127.0.0.1 only: `all()`, `presets()`, `install()`, `add()`, `get()`, `env()`, `start()`, `stop()`, `restart()`, `logs()`, `pull()`, `remove()` (API 1.63+, Cipi 6.0+) |
+| `mailer()` | cipi Mailer: an SMTP service to send mail through, for any number of domains: `status()`, `check()`, `install()`, `port()`, `restrictAccess()`, `openAccess()`, `setEnabled()`, `tls()`, `domains()`, `addDomain()`, `domain()`, `domainLimit()`, `rotateKey()`, `removeDomain()`, `users()`, `addUser()`, `resetPassword()`, `removeUser()`, `relay()`, `relayOff()`, `test()`, `queue()`, `flushQueue()`, `deleteQueued()`, `clearQueue()`, `log()` (API 1.63+, Cipi 6.0+) |
+| `storage()` | cipi Storage: S3 object storage beside the apps, shared between them: `status()`, `install()`, `buckets()`, `createBucket()`, `bucket()`, `quota()`, `deleteBucket()`, `keys()`, `createKey()`, `key()`, `deleteKey()`, `allow()`, `deny()`, `link()`, `unlink()`, `lifecycle()`, `lifecycleOff()`, `cors()`, `corsOff()`, `makePublic()`, `makePrivate()`, `endpoint()`, `endpointOff()` (API 1.63+, Cipi 6.0+) |
+| `encryption()` | encryption at rest: its state (read-only — a disk's key is the server's shell): `status()` (API 1.63+, Cipi 6.0+) |
+| `sshPort()` | the SSH port, moved in two steps so a mistake cannot lock the server out: `get()`, `move()`, `confirm()`, `revert()` (API 1.63+, Cipi 6.0+) |
+| `realIp()` | the visitor's real address behind a proxy, a CDN, a tunnel or a load balancer: `sources()`, `proxy()`, `tunnel()`, `cdn()`, `url()`, `proxyProtocol()` (API 1.63+, Cipi 6.0+) |
+| `logForwarding()` | log forwarding to a syslog server: its state and a test line (set at the server's shell): `status()`, `test()` (API 1.63+, Cipi 6.0+) |
 | `sbom()` | What an app's release is made of — Composer, Cargo, Go, npm, WordPress: `cyclonedx()` (CycloneDX 1.6), `spdx()` (SPDX 2.3), `summary()`; a past release, dev dependencies (API 1.57+, Cipi 5.29.0+) |
 | `auditLog()` | Who changed what: the panel API's audit trail — what was changed, read or refused, by which token, from where — and, API 1.58+ with Cipi 5.30.0+, the server's ledger of changes made over SSH, by cron and timers (`server()`); `verify()` of the hash chains (ability `audit-view`) |
 | `aws()` | SES mail and S3 storage for an app on EC2: the server's state and the IAM policies to create, `install()`; an app's identity (DKIM records, sandbox), bucket and `doctor()`; mail and storage on and off, `sync()` of existing files, `rotateKey()` (API 1.58+, Cipi 5.30.0+); its database on RDS, cache on ElastiCache, jobs on SQS, and the server's `instances()` (API 1.60+, Cipi 5.32.0+); deleting is the server's shell |
@@ -121,7 +140,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `php()`, `ssh()`, `services()`, `smtp()` | PHP versions, cipi user keys, services, SMTP |
 | `health()`, `search()` | HTTP healthchecks, Meilisearch / Scout |
 | `nginx()` | an app's own nginx directives: show, replace, remove (API 1.44+, Cipi 5.14+; a subset of nginx's language from the API) |
-| `cache()` | the nginx page cache of an app: status, on / off with ttl and size, on disk or in memory (API 1.50+, Cipi 5.20+), the paths it never caches, empty it; every app's (API 1.47+, Cipi 5.17+) |
+| `cache()` | the nginx page cache of an app: status, on / off with ttl and size, on disk or in memory (API 1.50+, Cipi 5.20+), the paths it never caches, the cookies of its own that keep a request out of it (API 1.63+, Cipi 6.0+), empty it; every app's (API 1.47+, Cipi 5.17+); from API 1.63 with Cipi 6.0, `params()` — tracking parameters of the app's own the cache ignores — and `warm()` / `warmNow()` |
 | `objectCache()` | the WordPress object cache of an app: a Valkey of its own and its lines in wp-config.php — status, on with its memory, off, empty it (API 1.50+, Cipi 5.20+) |
 | `octane()` | the PHP of an Octane app: show, put it on a version by its number, restart; FrankenPHP builds and their upgrade (API 1.47+, Cipi 5.17+) |
 | `valkey()` | Valkey per app: who is on the shared instance, give an app its own, move it back, restart, empty the shared one (API 1.47+, Cipi 5.17+) |
@@ -351,6 +370,22 @@ Every change is a job. `enablePrimary()` with `routesVps: []` sends nothing back
 
 `disableFunctions()->add('shop', ['exec', 'shell_exec'])` is an async job too: it restarts the PHP-FPM of the app's PHP version. Nothing in the SDK takes a function off the list — that is `sudo cipi ini disable remove <function> --app=<app>` on the server.
 
+### PHP settings (php.ini)
+
+```php
+$cipi->phpIni()->server();                 // every setting: value, source, set
+$cipi->phpIni()->app('shop');              // the same for an app, with server_value — what it follows without a value of its own
+$cipi->phpIni()->keys();                   // what can be set, and what cannot with why
+
+$job = $cipi->phpIni()->setServer(['upload_max_filesize' => '64M', 'max_input_vars' => 5000]);
+$job = $cipi->phpIni()->setApp('shop', ['memory_limit' => '512M', 'display_errors' => false]);
+$job = $cipi->phpIni()->unsetApp('shop', ['memory_limit']);   // it follows the server again
+```
+
+A server-wide value is written for every PHP installed, FPM and CLI: web requests, queue workers, artisan and cron alike. An app's goes in its PHP-FPM pool. Writing is an async job — it restarts PHP-FPM, once for all the values of a call — and every pair is checked before any is written: one that is refused changes nothing. `post_max_size` and `memory_limit` are raised with an upload size they would cap, and the job's result says so (`raised`).
+
+Only the settings `keys()` lists as `settable` can be written. `open_basedir`, `disable_functions`, `auto_prepend_file`, `extension` and the like are a `ValidationException`. Nothing in the SDK resets everything at once — that is `sudo cipi ini reset` on the server.
+
 `limits()->update()` is an async job. Pass `disk_limit_gb: null` to clear the soft limit. DNS-01 and the disk limit need Cipi CLI 5.5.0+. `disk()` needs CLI 5.5.2 (older hosts return 503). `ssl()->setDnsAccount()` is synchronous, so the Cloudflare token is not queued, and the panel never returns it.
 
 **A certificate of your own** (API 1.54+, Cipi 5.25+) — one bought from a CA, issued by a company's CA or made by hand — is installed with `ssl()->installCustom($app, $certificate, $privateKey, $chain)` (PEM text) or `ssl()->installCustomFromFiles($app, $certificateFile, $privateKeyFile, $chainFile)`. The call is synchronous: the private key is handed to the server in that request, and is never queued, stored by the API or returned. What the server refuses — a key that is not the certificate's, an expired certificate, one that is not valid for the app's domain — is a `ValidationException` in its words; `notes` in the answer lists what it only warned about (an alias the certificate does not cover, an expiry within 30 days, a missing chain). `ssl()->custom($app)` says whether the app has one, whether it is served with it, its `names`, `issuer`, `expires_at` and `days_left` — never the certificate or the key. Nothing renews it: install the next one the same way. `ssl()->removeCustom($app)` goes back to the Let's Encrypt certificate (or to `http://` when the app has none), and `ssl()->install($app, replaceCustom: true)` issues Let's Encrypt's over it — without `replaceCustom` that is a `ConflictException`.
@@ -358,6 +393,125 @@ Every change is a job. `enablePrimary()` with `routesVps: []` sends nothing back
 **A private network** (API 1.61+, Cipi 5.33+) — a server the internet cannot reach, whose apps, panels and Git server have certificates of a CA of the company's own. `ssl()->trust($certificate, $name)` (PEM text) or `ssl()->trustFromFile($file, $name)` adds that CA to the server's trusted CAs: curl and the post-deploy health check, PHP, Git, Composer and certbot on the server then trust what it signs. One CA certificate per call; `data.added` is `false` when it was trusted already. `ssl()->trusted()` lists them and `ssl()->untrust($name)` takes one away. `ssl()->setAcme($server, $eabKid, $eabHmac)` asks every new certificate — apps, previews, panels — of the ACME server of that CA (step-ca, Vault PKI, EJBCA…) instead of Let's Encrypt; the server is asked for its directory first, and one that does not answer or is not trusted is a `ValidationException`. `ssl()->acme()` says which CA it is, whether it answers and the certificates that renew from it (never the HMAC key); `ssl()->removeAcme()` goes back to Let's Encrypt. Each certificate renews where it was issued.
 
 Changing monitor thresholds and Cloudflare's side of Zero Trust (the tunnel, its hostnames, Access, its locks) stay on the server CLI. The API exposes those as read-only, and so does this SDK; the mesh network is managed from here too (below). Disk usage is read-only too; the per-app limit is `limits()`.
+
+### Cipi 6: security in front of an app
+
+```php
+// Shield: what stands in front of an app, inside nginx. A part left out stays as it is.
+$job = $cipi->shield()->apply('shop', [
+    'rate' => [['path' => '/login', 'rate' => '10r/m', 'method' => 'POST']],
+    'ip' => [['path' => '/admin', 'allow' => ['203.0.113.0/24']]],
+    'block' => ['/xmlrpc.php', '/.env'],
+    'bots' => ['lists' => ['ai', 'scanners']],
+    'waf' => ['mode' => 'detect'],          // look first; 'block' once the events are clean
+]);
+$cipi->wait($job['job_id']);
+
+$cipi->shield()->wafEvents('shop', 50, 'would-block');   // what the WAF would have stopped
+$cipi->shield()->wafTest('shop', '/search?q=<script>');  // try a request without sending it from outside
+$cipi->shield()->harden('shop');                         // the rules that fit the kind of app
+
+// The Security Scanner: a scan is a job, its report is JSON.
+$cipi->securityScanner()->enable('shop', profile: 'standard', schedule: 'weekly', at: '03:30', notify: 'issues');
+$job = $cipi->securityScanner()->scan('shop', 'deep');
+$cipi->wait($job, timeoutSeconds: 1800);
+$report = $cipi->securityScanner()->latestReport('shop')['data'];
+
+foreach ($cipi->securityScanner()->issues('shop', severity: 'high')['data']['issues'] as $issue) {
+    // SHOP-12 keeps its code from scan to scan
+}
+$cipi->securityScanner()->markIssue('shop', 'SHOP-12', 'false-positive', 'a test fixture');
+$html = $cipi->securityScanner()->reportPage('shop', $report['id'], 'html')['data']['output'];
+```
+
+Rules nginx refuses change nothing: it is tested before it is reloaded. The scanner probes only the server's own apps, through 127.0.0.1. The `pentest` profile, which submits forms, runs only with `scan($app, 'pentest', pentestConfirmed: true)` and is never scheduled. Nothing in the SDK removes the WAF engine, and encryption at rest is read (`encryption()->status()`) and nothing else: a disk's key is the server's shell.
+
+### Cipi 6: a balancer, and a deploy without a gap
+
+```php
+$job = $cipi->balancers()->create('shoplb', ['10.0.0.11', '10.0.0.12'], domain: 'shop.example.com', method: 'least-conn', health: '/up');
+$cipi->wait($job['job_id']);
+$cipi->wait($cipi->balancers()->ssl('shoplb', 'on')['job_id']);
+
+// One backend at a time: out, deploy, back.
+foreach (['10.0.0.11', '10.0.0.12'] as $backend) {
+    $cipi->wait($cipi->balancers()->drain('shoplb', $backend)['job_id']);
+    // … deploy on that server (its own panel: Cipi::connect(…)->deploys()->start('shop')) …
+    $cipi->wait($cipi->balancers()->undrain('shoplb', $backend)['job_id']);
+}
+
+$cipi->balancers()->apply('shoplb', ['canary' => ['backend' => '10.0.0.12', 'percent' => 10]]);
+$cipi->balancers()->maintenance('shoplb', true);
+$cipi->balancers()->stats('shoplb');
+```
+
+A TCP balancer takes `tcp: true` and a `port` instead of a domain: `create('dblb', ['10.0.0.21:3306'], port: 3307, tcp: true, healthTcp: true, allow: ['10.0.0.0/8'])`.
+
+### Cipi 6: mail and storage for the apps
+
+```php
+// Cipi Mailer: an SMTP service of your own, for any number of domains.
+$cipi->wait($cipi->mailer()->install('mail.example.com', 587)['job_id']);
+$check = $cipi->mailer()->check()['data'];              // can this server deliver? port 25, reverse DNS, blocklists
+
+$added = $cipi->mailer()->addDomain('shop.example.com', limit: 5000)['data'];
+$added['records'];                                       // SPF, DKIM, DMARC: what to publish in the DNS
+$added['user'];                                          // user, password, host, port — the password is shown this once
+
+$cipi->mailer()->domain('shop.example.com')['data']['ready'];   // true once the records are there
+$cipi->mailer()->test('hello@shop.example.com', 'you@example.net');
+$cipi->mailer()->log(hours: 24)['data']['totals'];       // sent, deferred, bounced
+
+// The provider blocks outbound port 25? Send through a relay — its password travels on standard input.
+$cipi->mailer()->relay('smtp.provider.example', 'apikey', $relayPassword, 2525);
+
+// Cipi Storage: S3 beside the apps. One bucket, several apps, each with a key of its own.
+$cipi->wait($cipi->storage()->install()['job_id']);
+$cipi->storage()->createBucket('media', '20G');
+$cipi->storage()->link('media', 'shop');                 // AWS_* written in shop's .env
+$cipi->storage()->link('media', 'backoffice', 'read');   // the same bucket, read only
+$cipi->storage()->lifecycle('media', expireDays: 30, prefix: 'tmp/', abortDays: 7);
+$cipi->storage()->cors('media', ['https://shop.example.com']);          // uploads straight from the browser
+$cipi->wait($cipi->storage()->makePublic('media', 'media.example.com')['job_id']);   // read by anyone, as a site
+
+// Something that is not an app of this server: a key, and what it may do.
+$key = $cipi->storage()->createKey('reports-job')['data'];   // id, secret — the secret is shown this once
+$cipi->storage()->allow('media', 'reports-job', 'write');
+$cipi->wait($cipi->storage()->endpoint('s3.example.com')['job_id']);    // the S3 API on a domain, with HTTPS
+```
+
+A password or a key's secret is in the answer that made it, once: keep it then. Delivery to the recipients is always their port 25 — the port chosen here is the one clients sign in on. Garage has no IAM policies, no versions of an object and no object lock: access is a key's scope on a bucket, public or not, and CORS; an object written over is gone, so add the buckets to a backup profile. Nothing in the SDK removes the mail service or the storage, or moves a bucket to a file of the server.
+
+### Cipi 6: what an app answers, and what it is doing
+
+```php
+// The Optimizer: try rules on a page, then apply them. Every apply is a version.
+$rules = $cipi->optimizer()->rules('shop')['data'];
+$rules['rules'][] = ['id' => 'home-title', 'match' => '/', 'set' => ['title' => 'Shop — free delivery', 'meta.description' => 'Delivered in 24 hours.']];
+$cipi->optimizer()->preview('shop', '/', $rules);        // before and after, nothing applied
+$cipi->wait($cipi->optimizer()->apply('shop', $rules)['job_id']);
+$cipi->optimizer()->rollback('shop');                    // back to the version before
+
+$cipi->traffic()->app('shop', '24h');                    // from nginx's log: nothing stored
+$cipi->analytics()->enable('shop', retention: 12, anonymize: true);
+$cipi->analytics()->get('shop', '30d');                  // visitors new and returning, countries, paths
+$cipi->analytics()->get('shop', from: '2026-11-01', to: '2026-11-30');
+
+// A database back to a moment — always into a new one.
+$cipi->wait($cipi->pitr()->enable(7)['job_id']);
+$job = $cipi->pitr()->recover('shop_db', ago: '15m');
+$cipi->wait($job['job_id']);                             // its result: the new database's name and password
+$cipi->slowQueries()->digest(app: 'shop', range: '24h');
+
+$cipi->wait($cipi->wordpress()->update('blog', 'plugins')['job_id']);   // a snapshot first
+$cipi->wordpress()->rollback('blog');
+$cipi->docker()->add('mail', 'mailpit', app: 'shop');    // a preset, on 127.0.0.1 only
+
+// The SSH port, in two steps: the old one stays open until confirm().
+$cipi->sshPort()->move(2222);
+$cipi->sshPort()->confirm();                             // after signing in on 2222
+$cipi->realIp()->cdn('bunny');                           // the visitor's address behind a CDN
+```
 
 ### Zero Trust: the tunnel and the mesh network
 
@@ -582,6 +736,7 @@ $cipi->cache()->enable('blog');                          // pages kept 10m, 256m
 $cipi->cache()->enable('blog', ttl: '1h', size: '1g');   // or change it when it is on already
 $cipi->cache()->show('blog')['data'];                    // enabled, ttl, files, bytes, clear_command, …
 $cipi->cache()->exclude('blog', ['/cart*', '/feed']);    // its own paths never cached — the whole list; [] for none
+$cipi->cache()->cookies('blog', ['wmc_current_currency', 'pll_*']);   // cookies that change the page: who sends one reaches PHP — the whole list; [] for none
 $cipi->cache()->clear('blog')['data']['cleared'];        // pages deleted
 $cipi->cache()->purge('blog', ['/blog/hello/', '/blog/*'])['data']['purged'];   // some pages only (API 1.48+)
 $cipi->cache()->enable('blog', storage: 'memory');       // a tmpfs of its own (API 1.50+): for a slow or shared disk
@@ -895,7 +1050,7 @@ $cipi->wait($cipi->backups()->verify('nightly'));
 $cipi->backups()->testDestinations();
 ```
 
-`run()` is not a job: the panel answers `202` with `started: true` as soon as the run has started, and the outcome shows in `status()` (`running`, then the profile's last run). Do not pass its answer to `wait()`. `verify()` is a job (`backup-verify`). Everything else is synchronous. A profile also takes `apps`, `databases`, `exclude_databases`, `exclude_tables`, `keep` and `keep_weeks`, and with cipi/api 1.43+ and Cipi CLI 5.13+ `exclude_paths`: paths left out of the app archives, relative to the app (`storage/app/uploads`, `*.mp4`, `shop:storage/app/uploads` for one app only) — a large uploads folder is better kept with rsync; the setup is `configure()` and destinations `addS3Destination()` / `addSftpDestination()` (above) or on the server, and their credentials are never returned. Reads need the `backups-view` ability, writes `backups-manage`; both need cipi/api 1.39.0+ and Cipi CLI 5.9.0+. Existing tokens do not get them automatically.
+`run()` is not a job: the panel answers `202` with `started: true` as soon as the run has started, and the outcome shows in `status()` (`running`, then the profile's last run). Do not pass its answer to `wait()`. `verify()` is a job (`backup-verify`). Everything else is synchronous. A profile also takes `apps`, `databases`, `exclude_databases`, `exclude_tables`, `keep` and `keep_weeks`, and with cipi/api 1.43+ and Cipi CLI 5.13+ `exclude_paths`: paths left out of the app archives, relative to the app (`storage/app/uploads`, `*.mp4`, `shop:storage/app/uploads` for one app only) — a large uploads folder is better kept with rsync; with cipi/api 1.63+ and Cipi 6.0.0+ `buckets` (Cipi Storage's buckets the profile keeps, `*` for every one) and the `storage` scope for the buckets alone; the setup is `configure()` and destinations `addS3Destination()` / `addSftpDestination()` (above) or on the server, and their credentials are never returned. Reads need the `backups-view` ability, writes `backups-manage`; both need cipi/api 1.39.0+ and Cipi CLI 5.9.0+. Existing tokens do not get them automatically.
 
 ### Notifications
 

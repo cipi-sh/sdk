@@ -23,4 +23,18 @@ abstract class Resource
     {
         return array_filter($payload, static fn (mixed $value): bool => $value !== null);
     }
+
+    /**
+     * A request body without what was not given — or none at all, when
+     * nothing was.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>|null
+     */
+    protected function payload(array $payload): ?array
+    {
+        $payload = $this->withoutNulls($payload);
+
+        return $payload === [] ? null : $payload;
+    }
 }

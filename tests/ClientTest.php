@@ -98,6 +98,78 @@ final class ClientTest extends TestCase
         }
     }
 
+    public function test_cipi_6_has_nothing_that_is_the_servers_shell(): void
+    {
+        $publicOf = static fn (string $class): array => array_map(
+            static fn (\ReflectionMethod $m): string => strtolower($m->name),
+            array_filter((new \ReflectionClass($class))->getMethods(\ReflectionMethod::IS_PUBLIC), static fn (\ReflectionMethod $m): bool => ! $m->isConstructor()),
+        );
+
+        // A disk's key does not travel through a panel: encryption is read, and nothing else.
+        $this->assertSame(['status'], array_values($publicOf(\Cipi\Sdk\Resources\Encryption::class)));
+        // Where the logs go is set at the server's shell.
+        $this->assertSame(['status', 'test'], array_values($publicOf(\Cipi\Sdk\Resources\LogForwarding::class)));
+        // The SSH port moves in two steps: there is no one-step move.
+        $this->assertSame(['get', 'move', 'confirm', 'revert'], array_values($publicOf(\Cipi\Sdk\Resources\SshPort::class)));
+
+        foreach ([\Cipi\Sdk\Resources\Waf::class, \Cipi\Sdk\Resources\Mailer::class, \Cipi\Sdk\Resources\Storage::class, \Cipi\Sdk\Resources\PointInTime::class] as $class) {
+            foreach ($publicOf($class) as $name) {
+                foreach (['uninstall', 'purge', 'export', 'import', 'secret'] as $verb) {
+                    $this->assertStringNotContainsString($verb, $name, "{$class}::{$name}: removing a service, a bucket to or from a file and a key's secret are the server's shell only");
+                }
+            }
+        }
+        // A Docker service is a preset: no image, port, volume or command of one's own.
+        $add = new \ReflectionMethod(\Cipi\Sdk\Resources\Docker::class, 'add');
+        $this->assertSame(['name', 'preset', 'tag', 'memory', 'cpus', 'app', 'env'], array_map(static fn (\ReflectionParameter $p): string => $p->name, $add->getParameters()));
+    }
+
+    public function test_cipi_6_sends_only_what_was_given(): void
+    {
+        $transport = new FakeTransport;
+        $cipi = $this->client($transport);
+
+        $cipi->storage()->link('media', 'shop');
+        $cipi->mailer()->check();
+        $cipi->securityScanner()->scan('shop');
+        $cipi->docker()->remove('mail');
+        $cipi->analytics()->get('shop', '30d');
+        $cipi->pitr()->recover('shop_db', ago: '15m');
+        $cipi->storage()->quota('media', 'none');
+
+        $this->assertSame(['PUT', 'https://panel.test/api/storage/buckets/media/apps/shop', null], [$transport->calls[0]['method'], $transport->calls[0]['url'], $transport->calls[0]['body']]);
+        $this->assertSame('https://panel.test/api/mailer/check', $transport->calls[1]['url']);
+        // The scan that submits forms is asked for in so many words, or not at all.
+        $this->assertNull($transport->calls[2]['body']);
+        $this->assertNull($transport->calls[3]['body']);
+        $this->assertSame('https://panel.test/api/apps/shop/analytics?range=30d', $transport->calls[4]['url']);
+        $this->assertSame('{"ago":"15m"}', $transport->calls[5]['body']);
+        $this->assertSame('{"quota":"none"}', $transport->calls[6]['body']);
+    }
+
+    public function test_a_name_in_a_path_cannot_leave_it(): void
+    {
+        $transport = new FakeTransport;
+        $cipi = $this->client($transport);
+
+        $cipi->mailer()->removeUser('news@shop.example.com');
+        $cipi->balancers()->drain('shoplb', '10.0.0.11:80');
+        $cipi->optimizer()->translations('shop', 'pt-br');
+
+        $this->assertSame('https://panel.test/api/mailer/users/news%40shop.example.com', $transport->calls[0]['url']);
+        $this->assertSame('https://panel.test/api/balancers/shoplb/backends/10.0.0.11%3A80/drain', $transport->calls[1]['url']);
+        $this->assertSame('https://panel.test/api/apps/shop/optimizer/tm/pt-br', $transport->calls[2]['url']);
+
+        foreach ([fn () => $cipi->storage()->bucket('media/../keys'), fn () => $cipi->storage()->key(''), fn () => $cipi->docker()->logs("mail\nx")] as $call) {
+            try {
+                $call();
+                $this->fail('a name that would leave its place in the path was sent');
+            } catch (\Cipi\Sdk\Exception\ConfigurationException) {
+                $this->assertCount(3, $transport->calls);
+            }
+        }
+    }
+
     public function test_serverless_has_no_artisan_and_no_uninstall(): void
     {
         $methods = array_map(static fn (\ReflectionMethod $m): string => strtolower($m->name), (new \ReflectionClass(\Cipi\Sdk\Resources\Serverless::class))->getMethods(\ReflectionMethod::IS_PUBLIC));
@@ -812,6 +884,183 @@ final class ClientTest extends TestCase
             'limits update' => [fn (Cipi $c) => $c->limits()->update('shop', ['fpm_max_children' => 10, 'disk_limit_gb' => null]), 'PUT', $base.'/apps/shop/limits', '{"fpm_max_children":10,"disk_limit_gb":null}'],
             'disable functions list' => [fn (Cipi $c) => $c->disableFunctions()->list('shop'), 'GET', $base.'/apps/shop/disable-functions', null],
             'disable functions add' => [fn (Cipi $c) => $c->disableFunctions()->add('shop', ['exec', 'shell_exec']), 'POST', $base.'/apps/shop/disable-functions', '{"functions":["exec","shell_exec"]}'],
+            'php ini server' => [fn (Cipi $c) => $c->phpIni()->server(), 'GET', $base.'/php/ini', null],
+            'php ini keys' => [fn (Cipi $c) => $c->phpIni()->keys(), 'GET', $base.'/php/ini/keys', null],
+            'php ini set server' => [fn (Cipi $c) => $c->phpIni()->setServer(['upload_max_filesize' => '64M', 'max_input_vars' => 5000, 'display_errors' => false, 'opcache.enable' => true]), 'PUT', $base.'/php/ini', '{"settings":{"upload_max_filesize":"64M","max_input_vars":5000,"display_errors":false,"opcache.enable":true}}'],
+            'php ini unset server' => [fn (Cipi $c) => $c->phpIni()->unsetServer(['a' => 'upload_max_filesize', 'b' => 'max_input_vars']), 'DELETE', $base.'/php/ini', '{"keys":["upload_max_filesize","max_input_vars"]}'],
+            'php ini app' => [fn (Cipi $c) => $c->phpIni()->app('shop'), 'GET', $base.'/apps/shop/ini', null],
+            'php ini set app' => [fn (Cipi $c) => $c->phpIni()->setApp('shop', ['memory_limit' => '512M']), 'PUT', $base.'/apps/shop/ini', '{"settings":{"memory_limit":"512M"}}'],
+            'php ini unset app' => [fn (Cipi $c) => $c->phpIni()->unsetApp('shop', ['memory_limit']), 'DELETE', $base.'/apps/shop/ini', '{"keys":["memory_limit"]}'],
+            'shield all' => [fn (Cipi $c) => $c->shield()->all(), 'GET', $base.'/shield', null],
+            'shield get' => [fn (Cipi $c) => $c->shield()->get('shop'), 'GET', $base.'/apps/shop/shield', null],
+            'shield apply' => [fn (Cipi $c) => $c->shield()->apply('shop', ['rate' => [['path' => '/login', 'rate' => '10r/m']]]), 'PUT', $base.'/apps/shop/shield', '{"rules":{"rate":[{"path":"/login","rate":"10r/m"}]}}'],
+            'shield harden' => [fn (Cipi $c) => $c->shield()->harden('shop'), 'POST', $base.'/apps/shop/shield/harden', null],
+            'shield off' => [fn (Cipi $c) => $c->shield()->off('shop'), 'DELETE', $base.'/apps/shop/shield', null],
+            'shield waf events' => [fn (Cipi $c) => $c->shield()->wafEvents('shop', 50, 'blocked', '/blog'), 'GET', $base.'/apps/shop/waf/events?limit=50&action=blocked&path=%2Fblog', null],
+            'shield waf top' => [fn (Cipi $c) => $c->shield()->wafTop('shop', '24h'), 'GET', $base.'/apps/shop/waf/top?range=24h', null],
+            'shield waf test' => [fn (Cipi $c) => $c->shield()->wafTest('shop', '/blog', 'POST', 'a=1', 'curl/8', '203.0.113.7'), 'POST', $base.'/apps/shop/waf/test', '{"path":"/blog","method":"POST","data":"a=1","agent":"curl/8","ip":"203.0.113.7"}'],
+            'waf status' => [fn (Cipi $c) => $c->waf()->status(), 'GET', $base.'/waf', null],
+            'waf install' => [fn (Cipi $c) => $c->waf()->install(), 'POST', $base.'/waf/install', null],
+            'waf upgrade' => [fn (Cipi $c) => $c->waf()->upgrade(), 'POST', $base.'/waf/upgrade', null],
+            'waf restart' => [fn (Cipi $c) => $c->waf()->restart(), 'POST', $base.'/waf/restart', null],
+            'waf failure' => [fn (Cipi $c) => $c->waf()->failure('closed'), 'PUT', $base.'/waf/failure', '{"mode":"closed"}'],
+            'security scanner all' => [fn (Cipi $c) => $c->securityScanner()->all(), 'GET', $base.'/secscan', null],
+            'security scanner status' => [fn (Cipi $c) => $c->securityScanner()->status('shop'), 'GET', $base.'/apps/shop/secscan', null],
+            'security scanner enable' => [fn (Cipi $c) => $c->securityScanner()->enable('shop', 'standard', 'weekly', '03:30', 'mon', 'issues', 'high', 'standard', 'on'), 'POST', $base.'/apps/shop/secscan', '{"profile":"standard","schedule":"weekly","at":"03:30","day":"mon","notify":"issues","min_severity":"high","engines":"standard","errors":"on"}'],
+            'security scanner set' => [fn (Cipi $c) => $c->securityScanner()->set('shop', ['profile' => 'deep']), 'PUT', $base.'/apps/shop/secscan', '{"settings":{"profile":"deep"}}'],
+            'security scanner disable' => [fn (Cipi $c) => $c->securityScanner()->disable('shop', true), 'DELETE', $base.'/apps/shop/secscan', '{"purge":true}'],
+            'security scanner scan' => [fn (Cipi $c) => $c->securityScanner()->scan('shop', 'standard', true), 'POST', $base.'/apps/shop/secscan/scan', '{"profile":"standard","pentest_confirmed":true}'],
+            'security scanner issues' => [fn (Cipi $c) => $c->securityScanner()->issues('shop', 'open', 'high', 'errors'), 'GET', $base.'/apps/shop/secscan/issues?status=open&severity=high&category=errors', null],
+            'security scanner mark issue' => [fn (Cipi $c) => $c->securityScanner()->markIssue('shop', 'SHOP-12', 'ack', 'known'), 'PUT', $base.'/apps/shop/secscan/issues/SHOP-12', '{"status":"ack","note":"known"}'],
+            'security scanner reports' => [fn (Cipi $c) => $c->securityScanner()->reports('shop'), 'GET', $base.'/apps/shop/secscan/reports', null],
+            'security scanner report' => [fn (Cipi $c) => $c->securityScanner()->report('shop', '20261218-101500'), 'GET', $base.'/apps/shop/secscan/reports/20261218-101500', null],
+            'security scanner latest report' => [fn (Cipi $c) => $c->securityScanner()->latestReport('shop'), 'GET', $base.'/apps/shop/secscan/report', null],
+            'security scanner report page' => [fn (Cipi $c) => $c->securityScanner()->reportPage('shop', '20261218-101500', 'html'), 'GET', $base.'/apps/shop/secscan/reports/20261218-101500/page?format=html', null],
+            'security scanner errors' => [fn (Cipi $c) => $c->securityScanner()->errors('shop'), 'GET', $base.'/apps/shop/secscan/errors', null],
+            'security scanner tools' => [fn (Cipi $c) => $c->securityScanner()->tools(), 'GET', $base.'/secscan/tools', null],
+            'security scanner install tools' => [fn (Cipi $c) => $c->securityScanner()->installTools('standard'), 'POST', $base.'/secscan/tools/install', '{"engines":"standard"}'],
+            'security scanner update tools' => [fn (Cipi $c) => $c->securityScanner()->updateTools(), 'POST', $base.'/secscan/tools/update', null],
+            'security scanner set wpscan token' => [fn (Cipi $c) => $c->securityScanner()->setWpscanToken('abcdefghijklmnop1234'), 'PUT', $base.'/secscan/wpscan-token', '{"token":"abcdefghijklmnop1234"}'],
+            'security scanner clear wpscan token' => [fn (Cipi $c) => $c->securityScanner()->clearWpscanToken(), 'DELETE', $base.'/secscan/wpscan-token', null],
+            'balancers all' => [fn (Cipi $c) => $c->balancers()->all(), 'GET', $base.'/balancers', null],
+            'balancers get' => [fn (Cipi $c) => $c->balancers()->get('shoplb'), 'GET', $base.'/balancers/shoplb', null],
+            'balancers create' => [fn (Cipi $c) => $c->balancers()->create('shoplb', ['10.0.0.11', '10.0.0.12:8080'], 'shop.example.com', 8443, true, ['www.shop.example.com'], 'https', 'least-conn', '/up', true, true, ['10.0.0.0/8']), 'POST', $base.'/balancers', '{"name":"shoplb","backends":["10.0.0.11","10.0.0.12:8080"],"domain":"shop.example.com","port":8443,"tcp":true,"aliases":["www.shop.example.com"],"scheme":"https","method":"least-conn","health":"/up","health_tcp":true,"proxy_protocol":true,"allow":["10.0.0.0/8"]}'],
+            'balancers apply' => [fn (Cipi $c) => $c->balancers()->apply('shoplb', ['method' => 'least-conn']), 'PUT', $base.'/balancers/shoplb', '{"config":{"method":"least-conn"}}'],
+            'balancers drain' => [fn (Cipi $c) => $c->balancers()->drain('shoplb', '10.0.0.11'), 'POST', $base.'/balancers/shoplb/backends/10.0.0.11/drain', null],
+            'balancers undrain' => [fn (Cipi $c) => $c->balancers()->undrain('shoplb', '10.0.0.11'), 'POST', $base.'/balancers/shoplb/backends/10.0.0.11/undrain', null],
+            'balancers maintenance' => [fn (Cipi $c) => $c->balancers()->maintenance('shoplb', true), 'PUT', $base.'/balancers/shoplb/maintenance', '{"enabled":true}'],
+            'balancers domain' => [fn (Cipi $c) => $c->balancers()->domain('shoplb', 'shop.example.com', ['www.shop.example.com']), 'PUT', $base.'/balancers/shoplb/domain', '{"domain":"shop.example.com","aliases":["www.shop.example.com"]}'],
+            'balancers ssl' => [fn (Cipi $c) => $c->balancers()->ssl('shoplb', 'on'), 'POST', $base.'/balancers/shoplb/ssl', '{"force_https":"on"}'],
+            'balancers stats' => [fn (Cipi $c) => $c->balancers()->stats('shoplb', 500), 'GET', $base.'/balancers/shoplb/stats?lines=500', null],
+            'balancers check' => [fn (Cipi $c) => $c->balancers()->check('shoplb'), 'POST', $base.'/balancers/shoplb/check', null],
+            'balancers delete' => [fn (Cipi $c) => $c->balancers()->delete('shoplb'), 'DELETE', $base.'/balancers/shoplb', null],
+            'optimizer all' => [fn (Cipi $c) => $c->optimizer()->all(), 'GET', $base.'/optimizer', null],
+            'optimizer engine' => [fn (Cipi $c) => $c->optimizer()->engine(), 'GET', $base.'/optimizer/engine', null],
+            'optimizer install engine' => [fn (Cipi $c) => $c->optimizer()->installEngine(), 'POST', $base.'/optimizer/engine/install', null],
+            'optimizer status' => [fn (Cipi $c) => $c->optimizer()->status('shop'), 'GET', $base.'/apps/shop/optimizer', null],
+            'optimizer rules' => [fn (Cipi $c) => $c->optimizer()->rules('shop'), 'GET', $base.'/apps/shop/optimizer/rules', null],
+            'optimizer init' => [fn (Cipi $c) => $c->optimizer()->init('shop'), 'POST', $base.'/apps/shop/optimizer/init', null],
+            'optimizer apply' => [fn (Cipi $c) => $c->optimizer()->apply('shop', ['rate' => [['path' => '/login', 'rate' => '10r/m']]]), 'PUT', $base.'/apps/shop/optimizer/rules', '{"rules":{"rate":[{"path":"/login","rate":"10r/m"}]}}'],
+            'optimizer set enabled' => [fn (Cipi $c) => $c->optimizer()->setEnabled('shop', true), 'PUT', $base.'/apps/shop/optimizer', '{"enabled":true}'],
+            'optimizer preview' => [fn (Cipi $c) => $c->optimizer()->preview('shop', '/blog', ['rate' => [['path' => '/login', 'rate' => '10r/m']]]), 'POST', $base.'/apps/shop/optimizer/preview', '{"path":"/blog","rules":{"rate":[{"path":"/login","rate":"10r/m"}]}}'],
+            'optimizer versions' => [fn (Cipi $c) => $c->optimizer()->versions('shop'), 'GET', $base.'/apps/shop/optimizer/versions', null],
+            'optimizer rollback' => [fn (Cipi $c) => $c->optimizer()->rollback('shop', 3), 'POST', $base.'/apps/shop/optimizer/rollback', '{"version":3}'],
+            'optimizer translations' => [fn (Cipi $c) => $c->optimizer()->translations('shop', 'it'), 'GET', $base.'/apps/shop/optimizer/tm/it', null],
+            'optimizer set translations' => [fn (Cipi $c) => $c->optimizer()->setTranslations('shop', 'it', ['Hello' => 'Ciao']), 'PUT', $base.'/apps/shop/optimizer/tm/it', '{"entries":{"Hello":"Ciao"}}'],
+            'optimizer missing' => [fn (Cipi $c) => $c->optimizer()->missing('shop', 'it'), 'GET', $base.'/apps/shop/optimizer/missing?lang=it', null],
+            'optimizer clear missing' => [fn (Cipi $c) => $c->optimizer()->clearMissing('shop'), 'DELETE', $base.'/apps/shop/optimizer/missing', null],
+            'optimizer images' => [fn (Cipi $c) => $c->optimizer()->images('shop', 'webp,avif', 80), 'POST', $base.'/apps/shop/optimizer/images', '{"formats":"webp,avif","quality":80}'],
+            'traffic all' => [fn (Cipi $c) => $c->traffic()->all('7d'), 'GET', $base.'/traffic?range=7d', null],
+            'traffic app' => [fn (Cipi $c) => $c->traffic()->app('shop', '7d', 20), 'GET', $base.'/apps/shop/traffic?range=7d&top=20', null],
+            'traffic timing' => [fn (Cipi $c) => $c->traffic()->timing(), 'GET', $base.'/traffic/timing', null],
+            'traffic set timing' => [fn (Cipi $c) => $c->traffic()->setTiming(true), 'PUT', $base.'/traffic/timing', '{"enabled":true}'],
+            'analytics all' => [fn (Cipi $c) => $c->analytics()->all(), 'GET', $base.'/analytics', null],
+            'analytics get' => [fn (Cipi $c) => $c->analytics()->get('shop', '30d', null, null, 20), 'GET', $base.'/apps/shop/analytics?range=30d&top=20', null],
+            'analytics enable' => [fn (Cipi $c) => $c->analytics()->enable('shop', 12, 7, 30, true), 'POST', $base.'/apps/shop/analytics', '{"retention":12,"ip_days":7,"returning_days":30,"anonymize":true}'],
+            'analytics set' => [fn (Cipi $c) => $c->analytics()->set('shop', ['retention' => 12]), 'PUT', $base.'/apps/shop/analytics', '{"settings":{"retention":12}}'],
+            'analytics disable' => [fn (Cipi $c) => $c->analytics()->disable('shop', true), 'DELETE', $base.'/apps/shop/analytics', '{"purge":true}'],
+            'analytics purge' => [fn (Cipi $c) => $c->analytics()->purge('shop', '2026-01-01'), 'POST', $base.'/apps/shop/analytics/purge', '{"before":"2026-01-01"}'],
+            'analytics geo' => [fn (Cipi $c) => $c->analytics()->geo(), 'GET', $base.'/analytics/geo', null],
+            'analytics update geo' => [fn (Cipi $c) => $c->analytics()->updateGeo(), 'POST', $base.'/analytics/geo/update', null],
+            'swap get' => [fn (Cipi $c) => $c->swap()->get(), 'GET', $base.'/swap', null],
+            'swap resize' => [fn (Cipi $c) => $c->swap()->resize('2G'), 'PUT', $base.'/swap/size', '{"size":"2G"}'],
+            'swap set enabled' => [fn (Cipi $c) => $c->swap()->setEnabled(true), 'PUT', $base.'/swap', '{"enabled":true}'],
+            'swap swappiness' => [fn (Cipi $c) => $c->swap()->swappiness(10), 'PUT', $base.'/swap/swappiness', '{"value":10}'],
+            'pitr status' => [fn (Cipi $c) => $c->pitr()->status(), 'GET', $base.'/dbs/pitr', null],
+            'pitr enable' => [fn (Cipi $c) => $c->pitr()->enable(7), 'POST', $base.'/dbs/pitr', '{"days":7}'],
+            'pitr disable' => [fn (Cipi $c) => $c->pitr()->disable(true), 'DELETE', $base.'/dbs/pitr', '{"restart":true}'],
+            'pitr base' => [fn (Cipi $c) => $c->pitr()->base('shop_db'), 'POST', $base.'/dbs/pitr/base', '{"database":"shop_db"}'],
+            'pitr points' => [fn (Cipi $c) => $c->pitr()->points('shop_db'), 'GET', $base.'/dbs/shop_db/pitr', null],
+            'pitr recover' => [fn (Cipi $c) => $c->pitr()->recover('shop_db', '2026-12-18 14:30:00', null, 'shop_before', true), 'POST', $base.'/dbs/shop_db/pitr/recover', '{"to":"2026-12-18 14:30:00","as":"shop_before","skip_refused":true}'],
+            'slow queries status' => [fn (Cipi $c) => $c->slowQueries()->status(), 'GET', $base.'/dbs/slowlog', null],
+            'slow queries enable' => [fn (Cipi $c) => $c->slowQueries()->enable('0.5', true), 'PUT', $base.'/dbs/slowlog', '{"seconds":"0.5","no_index":true}'],
+            'slow queries disable' => [fn (Cipi $c) => $c->slowQueries()->disable(), 'DELETE', $base.'/dbs/slowlog', null],
+            'slow queries digest' => [fn (Cipi $c) => $c->slowQueries()->digest('shop', 'shop_db', '24h', 20), 'GET', $base.'/dbs/slowlog/digest?app=shop&db=shop_db&range=24h&top=20', null],
+            'slow queries clear' => [fn (Cipi $c) => $c->slowQueries()->clear(), 'POST', $base.'/dbs/slowlog/clear', null],
+            'wordpress all' => [fn (Cipi $c) => $c->wordpress()->all(), 'GET', $base.'/wordpress', null],
+            'wordpress status' => [fn (Cipi $c) => $c->wordpress()->status('shop'), 'GET', $base.'/apps/shop/wordpress', null],
+            'wordpress update' => [fn (Cipi $c) => $c->wordpress()->update('shop', 'plugins', ['akismet'], true), 'POST', $base.'/apps/shop/wordpress/update', '{"what":"plugins","only":["akismet"],"no_snapshot":true}'],
+            'wordpress update database' => [fn (Cipi $c) => $c->wordpress()->updateDatabase('shop'), 'POST', $base.'/apps/shop/wordpress/update-db', null],
+            'wordpress snapshots' => [fn (Cipi $c) => $c->wordpress()->snapshots('shop'), 'GET', $base.'/apps/shop/wordpress/snapshots', null],
+            'wordpress rollback' => [fn (Cipi $c) => $c->wordpress()->rollback('shop', '20261218-090000'), 'POST', $base.'/apps/shop/wordpress/rollback', '{"snapshot":"20261218-090000"}'],
+            'wordpress login' => [fn (Cipi $c) => $c->wordpress()->login('shop', 'admin'), 'POST', $base.'/apps/shop/wordpress/login', '{"user":"admin"}'],
+            'docker all' => [fn (Cipi $c) => $c->docker()->all(), 'GET', $base.'/docker', null],
+            'docker presets' => [fn (Cipi $c) => $c->docker()->presets(), 'GET', $base.'/docker/presets', null],
+            'docker install' => [fn (Cipi $c) => $c->docker()->install(), 'POST', $base.'/docker/install', null],
+            'docker add' => [fn (Cipi $c) => $c->docker()->add('mail', 'mailpit', 'v1.21', '256m', '0.5', 'shop', ['TZ' => 'Europe/Rome']), 'POST', $base.'/docker/services', '{"name":"mail","preset":"mailpit","tag":"v1.21","memory":"256m","cpus":"0.5","app":"shop","env":{"TZ":"Europe/Rome"}}'],
+            'docker get' => [fn (Cipi $c) => $c->docker()->get('mail'), 'GET', $base.'/docker/services/mail', null],
+            'docker env' => [fn (Cipi $c) => $c->docker()->env('mail'), 'GET', $base.'/docker/services/mail/env', null],
+            'docker start' => [fn (Cipi $c) => $c->docker()->start('mail'), 'POST', $base.'/docker/services/mail/start', null],
+            'docker stop' => [fn (Cipi $c) => $c->docker()->stop('mail'), 'POST', $base.'/docker/services/mail/stop', null],
+            'docker restart' => [fn (Cipi $c) => $c->docker()->restart('mail'), 'POST', $base.'/docker/services/mail/restart', null],
+            'docker logs' => [fn (Cipi $c) => $c->docker()->logs('mail', 500), 'GET', $base.'/docker/services/mail/logs?lines=500', null],
+            'docker pull' => [fn (Cipi $c) => $c->docker()->pull('mail'), 'POST', $base.'/docker/services/mail/pull', null],
+            'docker remove' => [fn (Cipi $c) => $c->docker()->remove('mail', true), 'DELETE', $base.'/docker/services/mail', '{"purge":true}'],
+            'mailer status' => [fn (Cipi $c) => $c->mailer()->status(), 'GET', $base.'/mailer', null],
+            'mailer check' => [fn (Cipi $c) => $c->mailer()->check('shop.example.com'), 'GET', $base.'/mailer/check?domain=shop.example.com', null],
+            'mailer install' => [fn (Cipi $c) => $c->mailer()->install('mail.example.com', 8443, '465'), 'POST', $base.'/mailer/install', '{"hostname":"mail.example.com","port":8443,"implicit":"465"}'],
+            'mailer port' => [fn (Cipi $c) => $c->mailer()->port(2525, '465'), 'PUT', $base.'/mailer/port', '{"port":2525,"implicit":"465"}'],
+            'mailer restrict access' => [fn (Cipi $c) => $c->mailer()->restrictAccess(['10.0.0.5', '10.1.0.0/16']), 'PUT', $base.'/mailer/access', '{"addresses":["10.0.0.5","10.1.0.0/16"]}'],
+            'mailer open access' => [fn (Cipi $c) => $c->mailer()->openAccess(), 'DELETE', $base.'/mailer/access', null],
+            'mailer set enabled' => [fn (Cipi $c) => $c->mailer()->setEnabled(true), 'PUT', $base.'/mailer/enabled', '{"enabled":true}'],
+            'mailer tls' => [fn (Cipi $c) => $c->mailer()->tls(), 'POST', $base.'/mailer/tls', null],
+            'mailer domains' => [fn (Cipi $c) => $c->mailer()->domains(), 'GET', $base.'/mailer/domains', null],
+            'mailer add domain' => [fn (Cipi $c) => $c->mailer()->addDomain('shop.example.com', 50, 'cipi'), 'POST', $base.'/mailer/domains', '{"domain":"shop.example.com","limit":50,"selector":"cipi"}'],
+            'mailer domain' => [fn (Cipi $c) => $c->mailer()->domain('shop.example.com'), 'GET', $base.'/mailer/domains/shop.example.com', null],
+            'mailer domain limit' => [fn (Cipi $c) => $c->mailer()->domainLimit('shop.example.com', 50), 'PUT', $base.'/mailer/domains/shop.example.com/limit', '{"limit":50}'],
+            'mailer rotate key' => [fn (Cipi $c) => $c->mailer()->rotateKey('shop.example.com'), 'POST', $base.'/mailer/domains/shop.example.com/rotate', null],
+            'mailer remove domain' => [fn (Cipi $c) => $c->mailer()->removeDomain('shop.example.com'), 'DELETE', $base.'/mailer/domains/shop.example.com', null],
+            'mailer users' => [fn (Cipi $c) => $c->mailer()->users(), 'GET', $base.'/mailer/users', null],
+            'mailer add user' => [fn (Cipi $c) => $c->mailer()->addUser('news@shop.example.com', 50), 'POST', $base.'/mailer/users', '{"user":"news@shop.example.com","limit":50}'],
+            'mailer reset password' => [fn (Cipi $c) => $c->mailer()->resetPassword('news@shop.example.com'), 'POST', $base.'/mailer/users/news%40shop.example.com/password', null],
+            'mailer remove user' => [fn (Cipi $c) => $c->mailer()->removeUser('news@shop.example.com'), 'DELETE', $base.'/mailer/users/news%40shop.example.com', null],
+            'mailer relay' => [fn (Cipi $c) => $c->mailer()->relay('smtp.relay.example.com', 'apikey', 'relay-secret', 2525), 'PUT', $base.'/mailer/relay', '{"host":"smtp.relay.example.com","user":"apikey","password":"relay-secret","port":2525}'],
+            'mailer relay off' => [fn (Cipi $c) => $c->mailer()->relayOff(), 'DELETE', $base.'/mailer/relay', null],
+            'mailer test' => [fn (Cipi $c) => $c->mailer()->test('hello@shop.example.com', 'someone@example.net'), 'POST', $base.'/mailer/test', '{"from":"hello@shop.example.com","to":"someone@example.net"}'],
+            'mailer queue' => [fn (Cipi $c) => $c->mailer()->queue(), 'GET', $base.'/mailer/queue', null],
+            'mailer flush queue' => [fn (Cipi $c) => $c->mailer()->flushQueue(), 'POST', $base.'/mailer/queue/flush', null],
+            'mailer delete queued' => [fn (Cipi $c) => $c->mailer()->deleteQueued('4F2B1C0A9D'), 'DELETE', $base.'/mailer/queue/4F2B1C0A9D', null],
+            'mailer clear queue' => [fn (Cipi $c) => $c->mailer()->clearQueue(), 'DELETE', $base.'/mailer/queue', null],
+            'mailer log' => [fn (Cipi $c) => $c->mailer()->log(500, 'shop.example.com', 48), 'GET', $base.'/mailer/log?lines=500&domain=shop.example.com&hours=48', null],
+            'storage status' => [fn (Cipi $c) => $c->storage()->status(), 'GET', $base.'/storage', null],
+            'storage install' => [fn (Cipi $c) => $c->storage()->install(), 'POST', $base.'/storage/install', null],
+            'storage buckets' => [fn (Cipi $c) => $c->storage()->buckets(), 'GET', $base.'/storage/buckets', null],
+            'storage create bucket' => [fn (Cipi $c) => $c->storage()->createBucket('media', '5G', 100000), 'POST', $base.'/storage/buckets', '{"name":"media","quota":"5G","max_objects":100000}'],
+            'storage bucket' => [fn (Cipi $c) => $c->storage()->bucket('media'), 'GET', $base.'/storage/buckets/media', null],
+            'storage quota' => [fn (Cipi $c) => $c->storage()->quota('media', '5G', 'none'), 'PUT', $base.'/storage/buckets/media/quota', '{"quota":"5G","max_objects":"none"}'],
+            'storage delete bucket' => [fn (Cipi $c) => $c->storage()->deleteBucket('media'), 'DELETE', $base.'/storage/buckets/media', null],
+            'storage keys' => [fn (Cipi $c) => $c->storage()->keys(), 'GET', $base.'/storage/keys', null],
+            'storage create key' => [fn (Cipi $c) => $c->storage()->createKey('uploads'), 'POST', $base.'/storage/keys', '{"name":"uploads"}'],
+            'storage key' => [fn (Cipi $c) => $c->storage()->key('uploads'), 'GET', $base.'/storage/keys/uploads', null],
+            'storage delete key' => [fn (Cipi $c) => $c->storage()->deleteKey('uploads'), 'DELETE', $base.'/storage/keys/uploads', null],
+            'storage allow' => [fn (Cipi $c) => $c->storage()->allow('media', 'uploads', 'read'), 'PUT', $base.'/storage/buckets/media/keys/uploads', '{"scope":"read"}'],
+            'storage deny' => [fn (Cipi $c) => $c->storage()->deny('media', 'uploads'), 'DELETE', $base.'/storage/buckets/media/keys/uploads', null],
+            'storage link' => [fn (Cipi $c) => $c->storage()->link('media', 'shop', 'read', true), 'PUT', $base.'/storage/buckets/media/apps/shop', '{"scope":"read","no_env":true}'],
+            'storage unlink' => [fn (Cipi $c) => $c->storage()->unlink('media', 'shop'), 'DELETE', $base.'/storage/buckets/media/apps/shop', null],
+            'storage lifecycle' => [fn (Cipi $c) => $c->storage()->lifecycle('media', 30, 'tmp/', 7), 'PUT', $base.'/storage/buckets/media/lifecycle', '{"expire_days":30,"prefix":"tmp/","abort_days":7}'],
+            'storage lifecycle off' => [fn (Cipi $c) => $c->storage()->lifecycleOff('media'), 'DELETE', $base.'/storage/buckets/media/lifecycle', null],
+            'storage cors' => [fn (Cipi $c) => $c->storage()->cors('media', ['https://app.example.com']), 'PUT', $base.'/storage/buckets/media/cors', '{"origins":["https://app.example.com"]}'],
+            'storage cors off' => [fn (Cipi $c) => $c->storage()->corsOff('media'), 'DELETE', $base.'/storage/buckets/media/cors', null],
+            'storage make public' => [fn (Cipi $c) => $c->storage()->makePublic('media', 'shop.example.com'), 'PUT', $base.'/storage/buckets/media/public', '{"domain":"shop.example.com"}'],
+            'storage make private' => [fn (Cipi $c) => $c->storage()->makePrivate('media'), 'DELETE', $base.'/storage/buckets/media/public', null],
+            'storage endpoint' => [fn (Cipi $c) => $c->storage()->endpoint('shop.example.com'), 'PUT', $base.'/storage/endpoint', '{"domain":"shop.example.com"}'],
+            'storage endpoint off' => [fn (Cipi $c) => $c->storage()->endpointOff(), 'DELETE', $base.'/storage/endpoint', null],
+            'encryption status' => [fn (Cipi $c) => $c->encryption()->status(), 'GET', $base.'/encryption', null],
+            'ssh port get' => [fn (Cipi $c) => $c->sshPort()->get(), 'GET', $base.'/ssh/port', null],
+            'ssh port move' => [fn (Cipi $c) => $c->sshPort()->move(2222), 'PUT', $base.'/ssh/port', '{"port":2222}'],
+            'ssh port confirm' => [fn (Cipi $c) => $c->sshPort()->confirm(), 'POST', $base.'/ssh/port/confirm', null],
+            'ssh port revert' => [fn (Cipi $c) => $c->sshPort()->revert(), 'POST', $base.'/ssh/port/revert', null],
+            'real ip sources' => [fn (Cipi $c) => $c->realIp()->sources(), 'GET', $base.'/firewall/real-ip/sources', null],
+            'real ip proxy' => [fn (Cipi $c) => $c->realIp()->proxy(['10.0.0.5', '10.1.0.0/16'], 'X-Real-IP'), 'PUT', $base.'/firewall/real-ip/proxy', '{"addresses":["10.0.0.5","10.1.0.0/16"],"header":"X-Real-IP"}'],
+            'real ip tunnel' => [fn (Cipi $c) => $c->realIp()->tunnel('X-Real-IP'), 'PUT', $base.'/firewall/real-ip/tunnel', '{"header":"X-Real-IP"}'],
+            'real ip cdn' => [fn (Cipi $c) => $c->realIp()->cdn('bunny'), 'PUT', $base.'/firewall/real-ip/cdn', '{"cdn":"bunny"}'],
+            'real ip url' => [fn (Cipi $c) => $c->realIp()->url('https://lb.example.com/ips.txt', 'X-Real-IP'), 'PUT', $base.'/firewall/real-ip/url', '{"url":"https://lb.example.com/ips.txt","header":"X-Real-IP"}'],
+            'real ip proxy protocol' => [fn (Cipi $c) => $c->realIp()->proxyProtocol(['10.0.0.5', '10.1.0.0/16'], 8443), 'PUT', $base.'/firewall/real-ip/proxy-protocol', '{"addresses":["10.0.0.5","10.1.0.0/16"],"port":8443}'],
+            'log forwarding status' => [fn (Cipi $c) => $c->logForwarding()->status(), 'GET', $base.'/logs/forward', null],
+            'log forwarding test' => [fn (Cipi $c) => $c->logForwarding()->test(), 'POST', $base.'/logs/forward/test', null],
+            'cache params' => [fn (Cipi $c) => $c->cache()->params('shop', ['aff_id', 'ref']), 'PUT', $base.'/apps/shop/cache/params', '{"params":["aff_id","ref"]}'],
+            'cache warm' => [fn (Cipi $c) => $c->cache()->warm('shop', true, 50), 'PUT', $base.'/apps/shop/cache/warm', '{"enabled":true,"max":50}'],
+            'cache warm now' => [fn (Cipi $c) => $c->cache()->warmNow('shop'), 'POST', $base.'/apps/shop/cache/warm', null],
             'sbom cyclonedx' => [fn (Cipi $c) => $c->sbom()->cyclonedx('shop'), 'GET', $base.'/apps/shop/sbom?format=cyclonedx', null],
             'sbom spdx, dev, a release' => [fn (Cipi $c) => $c->sbom()->spdx('shop', true, '20261209101500'), 'GET', $base.'/apps/shop/sbom?format=spdx&dev=1&release=20261209101500', null],
             'sbom summary' => [fn (Cipi $c) => $c->sbom()->summary('blog'), 'GET', $base.'/apps/blog/sbom?format=summary', null],
@@ -936,6 +1185,8 @@ final class ClientTest extends TestCase
             'cache enable with no path of its own' => [fn (Cipi $c) => $c->cache()->enable('shop', exclude: []), 'PUT', $base.'/apps/shop/cache', '{"enabled":true,"exclude":[]}'],
             'cache exclude' => [fn (Cipi $c) => $c->cache()->exclude('shop', ['/cart*', '/checkout*']), 'PUT', $base.'/apps/shop/cache/exclude', '{"exclude":["/cart*","/checkout*"]}'],
             'cache exclude none' => [fn (Cipi $c) => $c->cache()->exclude('shop', []), 'PUT', $base.'/apps/shop/cache/exclude', '{"exclude":[]}'],
+            'cache cookies' => [fn (Cipi $c) => $c->cache()->cookies('shop', ['wmc_current_currency', 'pll_*']), 'PUT', $base.'/apps/shop/cache/cookies', '{"cookies":["wmc_current_currency","pll_*"]}'],
+            'cache cookies none' => [fn (Cipi $c) => $c->cache()->cookies('shop', []), 'PUT', $base.'/apps/shop/cache/cookies', '{"cookies":[]}'],
             'cache exclude from a keyed array' => [fn (Cipi $c) => $c->cache()->exclude('shop', ['a' => '/cart*', 'b' => '/feed']), 'PUT', $base.'/apps/shop/cache/exclude', '{"exclude":["/cart*","/feed"]}'],
             'cache disable' => [fn (Cipi $c) => $c->cache()->disable('shop'), 'PUT', $base.'/apps/shop/cache', '{"enabled":false}'],
             'cache enable in memory' => [fn (Cipi $c) => $c->cache()->enable('shop', storage: 'memory'), 'PUT', $base.'/apps/shop/cache', '{"enabled":true,"storage":"memory"}'],
@@ -1067,6 +1318,7 @@ final class ClientTest extends TestCase
             'backups profile create' => [fn (Cipi $c) => $c->backups()->createProfile('nightly', ['destinations' => ['local', 's3'], 'scope' => 'db', 'every' => '1d', 'keep' => 7, 'keep_days' => 0, 'keep_weeks' => 4, 'encrypt' => true]), 'POST', $base.'/backups/profiles', '{"name":"nightly","destinations":["local","s3"],"scope":"db","every":"1d","keep":7,"keep_days":0,"keep_weeks":4,"encrypt":true}'],
             'backups profile update' => [fn (Cipi $c) => $c->backups()->updateProfile('nightly', ['cron' => '0 3 * * *', 'exclude_tables' => []]), 'PUT', $base.'/backups/profiles/nightly', '{"cron":"0 3 * * *","exclude_tables":[]}'],
             'backups profile exclude paths' => [fn (Cipi $c) => $c->backups()->updateProfile('nightly', ['exclude_paths' => ['storage/app/uploads', 'shop:*.mp4']]), 'PUT', $base.'/backups/profiles/nightly', '{"exclude_paths":["storage/app/uploads","shop:*.mp4"]}'],
+            'backups profile buckets' => [fn (Cipi $c) => $c->backups()->createProfile('media', ['destinations' => ['offsite'], 'scope' => 'storage', 'buckets' => ['media', 'docs-*']]), 'POST', $base.'/backups/profiles', '{"name":"media","destinations":["offsite"],"scope":"storage","buckets":["media","docs-*"]}'],
             'backups profile delete' => [fn (Cipi $c) => $c->backups()->deleteProfile('nightly'), 'DELETE', $base.'/backups/profiles/nightly', null],
             'backups profile enable' => [fn (Cipi $c) => $c->backups()->enableProfile('nightly'), 'POST', $base.'/backups/profiles/nightly/enable', null],
             'backups profile disable' => [fn (Cipi $c) => $c->backups()->disableProfile('nightly'), 'POST', $base.'/backups/profiles/nightly/disable', null],
