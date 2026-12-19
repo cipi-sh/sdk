@@ -119,9 +119,16 @@ final class ClientTest extends TestCase
                 }
             }
         }
-        // A Docker service is a preset: no image, port, volume or command of one's own.
-        $add = new \ReflectionMethod(\Cipi\Sdk\Resources\Docker::class, 'add');
-        $this->assertSame(['name', 'preset', 'tag', 'memory', 'cpus', 'app', 'env'], array_map(static fn (\ReflectionParameter $p): string => $p->name, $add->getParameters()));
+        // A Docker project from outside is a repository or the text of its compose file: never a file or a folder of the server.
+        $params = [];
+        foreach ((new \ReflectionClass(\Cipi\Sdk\Resources\Docker::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $m) {
+            foreach ($m->getParameters() as $p) {
+                $params[] = $p->name;
+            }
+        }
+        $this->assertNotContains('file', $params);
+        $this->assertNotContains('folder', $params);
+        $this->assertSame(['name', 'preset', 'tag', 'memory', 'cpus', 'app', 'env'], array_map(static fn (\ReflectionParameter $p): string => $p->name, (new \ReflectionMethod(\Cipi\Sdk\Resources\Docker::class, 'add'))->getParameters()));
     }
 
     public function test_cipi_6_sends_only_what_was_given(): void
@@ -994,6 +1001,14 @@ final class ClientTest extends TestCase
             'docker stop' => [fn (Cipi $c) => $c->docker()->stop('mail'), 'POST', $base.'/docker/services/mail/stop', null],
             'docker restart' => [fn (Cipi $c) => $c->docker()->restart('mail'), 'POST', $base.'/docker/services/mail/restart', null],
             'docker logs' => [fn (Cipi $c) => $c->docker()->logs('mail', 500), 'GET', $base.'/docker/services/mail/logs?lines=500', null],
+            'docker logs container' => [fn (Cipi $c) => $c->docker()->logs('shop', container: 'web'), 'GET', $base.'/docker/services/shop/logs?container=web', null],
+            'docker add image' => [fn (Cipi $c) => $c->docker()->addImage('worker', 'ghcr.io/acme/worker:1.4', [9000, 9001], '/data', 'worker --queue=high', '1g'), 'POST', $base.'/docker/services', '{"name":"worker","image":"ghcr.io/acme/worker:1.4","port":"9000,9001","volume":"/data","command":"worker --queue=high","memory":"1g"}'],
+            'docker add git' => [fn (Cipi $c) => $c->docker()->addFromGit('stack', 'git@github.com:acme/stack.git', 'main', 'deploy', env: ['DB_PASS' => 's3cret']), 'POST', $base.'/docker/services', '{"name":"stack","git":"git@github.com:acme/stack.git","branch":"main","path":"deploy","env":{"DB_PASS":"s3cret"}}'],
+            'docker stage' => [fn (Cipi $c) => $c->docker()->stage('shop', "services:\n  web: {image: nginx}\n"), 'PUT', $base.'/docker/staged/shop', '{"compose":"services:\\n  web: {image: nginx}\\n"}'],
+            'docker add staged' => [fn (Cipi $c) => $c->docker()->addStaged('shop', app: 'shop'), 'POST', $base.'/docker/services', '{"name":"shop","staged":true,"app":"shop"}'],
+            'docker deploy key' => [fn (Cipi $c) => $c->docker()->deployKey('stack'), 'POST', $base.'/docker/keys/stack', null],
+            'docker login' => [fn (Cipi $c) => $c->docker()->login('ghcr.io', 'andrea', 'tok3n'), 'PUT', $base.'/docker/registries/ghcr.io', '{"username":"andrea","password":"tok3n"}'],
+            'docker logout' => [fn (Cipi $c) => $c->docker()->logout('ghcr.io'), 'DELETE', $base.'/docker/registries/ghcr.io', null],
             'docker pull' => [fn (Cipi $c) => $c->docker()->pull('mail'), 'POST', $base.'/docker/services/mail/pull', null],
             'docker remove' => [fn (Cipi $c) => $c->docker()->remove('mail', true), 'DELETE', $base.'/docker/services/mail', '{"purge":true}'],
             'mailer status' => [fn (Cipi $c) => $c->mailer()->status(), 'GET', $base.'/mailer', null],

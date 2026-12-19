@@ -190,7 +190,7 @@ final class Cipi
         return new Wordpress($this->client);
     }
 
-    /** Auxiliary services with Docker, from presets, published on 127.0.0.1 only (API 1.63+, Cipi 6.0+). */
+    /** Auxiliary services with Docker — presets, any image, Compose projects — published on 127.0.0.1 only (API 1.63+, Cipi 6.0+). */
     public function docker(): Docker
     {
         return new Docker($this->client);

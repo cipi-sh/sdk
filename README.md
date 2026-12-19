@@ -107,7 +107,7 @@ $cipi = Cipi::connect($_ENV['CIPI_BASE_URL'], $_ENV['CIPI_TOKEN']);
 | `pitr()` | point-in-time recovery of a database: back to any second, always into a new database: `status()`, `enable()`, `disable()`, `base()`, `points()`, `recover()` (API 1.63+, Cipi 6.0+) |
 | `slowQueries()` | the slow query log of the database server, and its digest by query: `status()`, `enable()`, `disable()`, `digest()`, `clear()` (API 1.63+, Cipi 6.0+) |
 | `wordpress()` | wordPress per app: updates with a snapshot, rollback, a link into wp-admin: `all()`, `status()`, `update()`, `updateDatabase()`, `snapshots()`, `rollback()`, `login()` (API 1.63+, Cipi 6.0+) |
-| `docker()` | auxiliary services with Docker, from presets, published on 127.0.0.1 only: `all()`, `presets()`, `install()`, `add()`, `get()`, `env()`, `start()`, `stop()`, `restart()`, `logs()`, `pull()`, `remove()` (API 1.63+, Cipi 6.0+) |
+| `docker()` | auxiliary services with Docker — presets, any image, Compose projects from Git or a compose file, private registries — published on 127.0.0.1 only: `all()`, `presets()`, `install()`, `add()`, `addImage()`, `addFromGit()`, `stage()`, `addStaged()`, `deployKey()`, `login()`, `logout()`, `get()`, `env()`, `start()`, `stop()`, `restart()`, `logs()`, `pull()`, `remove()` (API 1.63+, Cipi 6.0+) |
 | `mailer()` | cipi Mailer: an SMTP service to send mail through, for any number of domains: `status()`, `check()`, `install()`, `port()`, `restrictAccess()`, `openAccess()`, `setEnabled()`, `tls()`, `domains()`, `addDomain()`, `domain()`, `domainLimit()`, `rotateKey()`, `removeDomain()`, `users()`, `addUser()`, `resetPassword()`, `removeUser()`, `relay()`, `relayOff()`, `test()`, `queue()`, `flushQueue()`, `deleteQueued()`, `clearQueue()`, `log()` (API 1.63+, Cipi 6.0+) |
 | `storage()` | cipi Storage: S3 object storage beside the apps, shared between them: `status()`, `install()`, `buckets()`, `createBucket()`, `bucket()`, `quota()`, `deleteBucket()`, `keys()`, `createKey()`, `key()`, `deleteKey()`, `allow()`, `deny()`, `link()`, `unlink()`, `lifecycle()`, `lifecycleOff()`, `cors()`, `corsOff()`, `makePublic()`, `makePrivate()`, `endpoint()`, `endpointOff()` (API 1.63+, Cipi 6.0+) |
 | `encryption()` | encryption at rest: its state (read-only — a disk's key is the server's shell): `status()` (API 1.63+, Cipi 6.0+) |
@@ -506,6 +506,14 @@ $cipi->slowQueries()->digest(app: 'shop', range: '24h');
 $cipi->wait($cipi->wordpress()->update('blog', 'plugins')['job_id']);   // a snapshot first
 $cipi->wordpress()->rollback('blog');
 $cipi->docker()->add('mail', 'mailpit', app: 'shop');    // a preset, on 127.0.0.1 only
+$cipi->docker()->addImage('worker', 'ghcr.io/acme/worker:1.4', 9000);   // any image (docker()->login() first for a private one)
+$plan = $cipi->docker()->stage('analytics', file_get_contents('compose.yml'), ['DB_PASS' => $pass]);
+if ($plan['ok']) {                                       // read and checked by the server: what it would run
+    $cipi->wait($cipi->docker()->addStaged('analytics', env: ['DB_PASS' => $pass])['job_id']);
+} else {
+    print_r($plan['errors']);                            // privileged, a folder of the server…: one reason a line
+}
+$cipi->docker()->addFromGit('stack', 'git@github.com:acme/stack.git', 'main', 'deploy');  // after deployKey('stack') is on the repository
 
 // The SSH port, in two steps: the old one stays open until confirm().
 $cipi->sshPort()->move(2222);
