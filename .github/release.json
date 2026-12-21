@@ -1,0 +1,1 @@
+{"changelog": "CHANGELOG.md", "unreleased": true, "tag_prefix": "", "stamps": [{"file": "src/Options.php", "pattern": "public const VERSION = '([^']+)';"}]}
