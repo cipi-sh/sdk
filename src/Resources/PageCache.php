@@ -100,6 +100,27 @@ final class PageCache extends Resource
     }
 
     /**
+     * Set the cookies of its own that keep a request out of the app's cache —
+     * the whole list (API 1.63+, Cipi 6.0+). Cipi knows the cookies of a
+     * login and of a session; it cannot know every plugin's. A currency or a
+     * language chosen through a cookie makes another page: a visitor who sends
+     * one of these reaches PHP, and what PHP answers is not kept; the others
+     * keep the cached page. Cipi's own rules always stay.
+     *
+     * A name is letters, digits, `_` and `-`, with a `*` at its end for every
+     * name that starts so (`pll_*`); twenty at most. `[]` names none. Works
+     * with the cache off too. A name that is not one is a ValidationException
+     * (422), and nothing changes. Ability: `nginx-manage`.
+     *
+     * @param  list<string>  $names
+     * @return array<string, mixed>
+     */
+    public function cookies(string $app, array $names): array
+    {
+        return $this->client->put($this->appPath($app).'/cache/cookies', ['cookies' => array_values($names)]);
+    }
+
+    /**
      * Turn the cache off; the cached pages are deleted. Ability: `nginx-manage`.
      *
      * @return array<string, mixed>
@@ -141,5 +162,43 @@ final class PageCache extends Resource
     public function purge(string $app, array|string $pages): array
     {
         return $this->client->post($this->appPath($app).'/cache/purge', ['paths' => array_values((array) $pages)]);
+    }
+
+    /**
+     * Queue the tracking parameters the page cache ignores for an app, beside
+     * Cipi's own list (utm_*, gclid, fbclid…): the same page with `?aff_id=…`
+     * is served from the cache as one page. The whole list; an empty one for none.
+     * Ability: `nginx-manage`. Async job: poll the returned job_id.
+     *
+     * @param  list<string>|null  $params
+     * @return array<string, mixed>
+     */
+    public function params(string $app, ?array $params = null): array
+    {
+        return $this->client->put($this->appPath($app).'/cache/params', $this->payload(['params' => $params === null ? null : array_values($params)]));
+    }
+
+    /**
+     * Queue turning cache warming on or off for an app: after a deploy or a purge,
+     * its sitemap's pages are requested so the first visitor finds them cached.
+     * `max`: how many pages.
+     * Ability: `nginx-manage`. Async job: poll the returned job_id.
+     *
+     * @return array<string, mixed>
+     */
+    public function warm(string $app, bool $enabled, ?int $max = null): array
+    {
+        return $this->client->put($this->appPath($app).'/cache/warm', $this->payload(['enabled' => $enabled, 'max' => $max]));
+    }
+
+    /**
+     * Queue warming an app's page cache now.
+     * Ability: `nginx-manage`. Async job: poll the returned job_id.
+     *
+     * @return array<string, mixed>
+     */
+    public function warmNow(string $app): array
+    {
+        return $this->client->post($this->appPath($app).'/cache/warm');
     }
 }
