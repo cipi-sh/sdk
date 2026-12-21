@@ -81,6 +81,8 @@ ROBOT = "\U0001F916"
 BRANCH = re.compile(r"^(?:(?:feature|fix|docs|ci|deps|refactor|test|security)/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?|version-\d+\.\d+\.\d+|dependabot/.+)$")
 AI_BRANCH = re.compile(r"^(?:claude|copilot|codex|cursor|devin|ai)[/-]", re.IGNORECASE)
 
+WARNINGS: list[str] = []
+
 DEFAULT_EXEMPT = r"^(?:\.github/|docs/|tests?/|LICENSE|\.gitignore$|\.gitattributes$|\.editorconfig$|[^/]+\.md$)"
 
 def is_emoji(ch: str) -> bool:
@@ -212,7 +214,8 @@ def gh_pages(path: str, limit: int = 30):
 
 def check_pr() -> list[str]:
     repo = os.environ["GITHUB_REPOSITORY"]
-    event = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))
+    with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+        event = json.load(f)
     number = event["pull_request"]["number"]
     pr = gh(f"/repos/{repo}/pulls/{number}")  # now, not as it was when the run started
     base, head = pr["base"]["ref"], pr["head"]["ref"]
@@ -227,15 +230,22 @@ def check_pr() -> list[str]:
     problems += check_branch(head, base, release_from, same_repo)
 
     # Commits that reach a release branch were checked on their way into the
-    # branch they come from; the rest are checked one by one.
+    # branch they come from; the rest are checked one by one. A fork's commits
+    # are squashed by the maintainer under a title in the format, so their
+    # subjects only warn; AI attribution is refused from anyone.
     if base not in release_from:
         for c in gh_pages(f"/repos/{repo}/pulls/{number}/commits", limit=3):
             sha = c["sha"][:7]
             commit = c["commit"]
             if len(c.get("parents", [])) > 1:
                 continue
-            for p in check_message(commit["message"], "commit"):
-                problems.append(f"{sha}: {p}")
+            subject_problems = check_message(commit["message"], "commit")
+            attribution = check_attribution(commit["message"], "commit message")
+            for p in subject_problems:
+                if p in attribution or same_repo:
+                    problems.append(f"{sha}: {p}")
+                else:
+                    WARNINGS.append(f"{sha}: {p} (the maintainer squashes it under a title in the format)")
             for role, who, login in (("author", commit["author"], (c.get("author") or {}).get("login")),
                                      ("committer", commit["committer"], (c.get("committer") or {}).get("login"))):
                 for p in check_person(who.get("name", ""), who.get("email", ""), login, role):
@@ -265,10 +275,12 @@ def check_range(rev_range: str) -> list[str]:
     return problems
 
 def report(problems: list[str], ok: str) -> int:
+    in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    for w in WARNINGS:
+        print(f"::warning::{w}" if in_actions else f"- (warning) {w}")
     if not problems:
         print(ok)
         return 0
-    in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
     for p in problems:
         print(f"::error::{p}" if in_actions else f"- {p}")
     print(f"\n{len(problems)} problem(s). The rules: CONTRIBUTING.md, \"Branches, commits and pull requests\".")
