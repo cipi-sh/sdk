@@ -8,7 +8,11 @@ use Cipi\Sdk\Exception\ConfigurationException;
 
 final class Options
 {
-    public const VERSION = '1.15.0';
+    // The latest release of CHANGELOG.md, sent in the user agent. `python3
+    // .github/scripts/changelog.py release` writes it, and `check` fails in CI
+    // while the two disagree: written by hand, it said 1.14.0 or 1.15.0 in
+    // every release from 1.15 to 1.26.
+    public const VERSION = '1.26.0';
 
     /**
      * @param  (callable(float): void)|null  $sleeper
