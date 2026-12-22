@@ -1158,6 +1158,10 @@ $cipi = Cipi::connect($url, $token, [
 composer test
 ```
 
+## Changelog and releases
+
+[CHANGELOG.md](CHANGELOG.md) says what changed in each release and which cipi/api and Cipi versions a method needs. A pull request adds its entry under `Unreleased`. A release is a pull request that runs `python3 .github/scripts/changelog.py release`; merging it makes the tag `X.Y.Z` and the GitHub release, and Packagist reads the tag.
+
 ## License
 
 MIT. Copyright (c) 2026 Andrea Pollastri.

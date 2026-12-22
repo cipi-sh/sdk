@@ -1,8 +1,15 @@
+# The checks of every pull request, and of main after a merge. "ci" is the
+# required check of main: it passes only when every other job of this file
+# did, so a new job only needs adding to its "needs" to be required too.
 name: tests
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   phpunit:
@@ -20,3 +27,29 @@ jobs:
           coverage: none
       - run: composer update --no-interaction --prefer-dist
       - run: vendor/bin/phpunit
+
+  # CHANGELOG.md is read by the release workflow and by Packagist users: its
+  # format, its order, and Options::VERSION (the user agent) saying its
+  # latest release are checked before anything reaches main.
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: CHANGELOG.md is in order
+        run: python3 .github/scripts/changelog.py check
+
+  ci:
+    if: always()
+    needs: [phpunit, changelog]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: ${RESULTS}"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "::error::a job ended with: $r"; exit 1; }
+          done
